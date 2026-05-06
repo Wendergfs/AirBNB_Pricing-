@@ -1,50 +1,25 @@
-from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Boolean
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
-from datetime import datetime
+from __future__ import annotations
+
+from collections.abc import Generator
+
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
 from app.core.config import settings
+
+
+class Base(DeclarativeBase):
+    pass
+
 
 engine = create_engine(
     settings.DATABASE_URL,
-    connect_args={"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {},
+    connect_args={"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {},
 )
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-Base = declarative_base()
+SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
-class ListingDB(Base):
-    __tablename__ = "listings"
-    id                = Column(Integer, primary_key=True, index=True)
-    city              = Column(String, index=True)
-    neighbourhood     = Column(String)
-    room_type         = Column(String)
-    property_type     = Column(String)
-    bedrooms          = Column(Float)
-    bathrooms         = Column(Float)
-    accommodates      = Column(Integer)
-    latitude          = Column(Float)
-    longitude         = Column(Float)
-    review_score      = Column(Float)
-    number_of_reviews = Column(Integer)
-    availability_365  = Column(Integer)
-    actual_price      = Column(Float)
-    predicted_price   = Column(Float)
-    currency          = Column(String, default="USD")
-    created_at        = Column(DateTime, default=datetime.utcnow)
-
-
-class PredictionLog(Base):
-    __tablename__ = "prediction_logs"
-    id              = Column(Integer, primary_key=True, index=True)
-    city            = Column(String)
-    room_type       = Column(String)
-    bedrooms        = Column(Float)
-    review_score    = Column(Float)
-    predicted_price = Column(Float)
-    created_at      = Column(DateTime, default=datetime.utcnow)
-
-
-def get_db():
+def get_db() -> Generator:
     db = SessionLocal()
     try:
         yield db
@@ -52,6 +27,44 @@ def get_db():
         db.close()
 
 
-def init_db():
-    from app.auth.models import UserDB  # noqa — registers with Base
+def _sync_legacy_sqlite_schema() -> None:
+    if not settings.DATABASE_URL.startswith("sqlite"):
+        return
+
+    migrations = {
+        "users": {
+            "company": "ALTER TABLE users ADD COLUMN company VARCHAR(120)",
+        },
+        "prediction_logs": {
+            "user_id": "ALTER TABLE prediction_logs ADD COLUMN user_id INTEGER",
+            "property_id": "ALTER TABLE prediction_logs ADD COLUMN property_id INTEGER",
+            "zone": "ALTER TABLE prediction_logs ADD COLUMN zone VARCHAR(120)",
+            "property_type": "ALTER TABLE prediction_logs ADD COLUMN property_type VARCHAR(80)",
+            "currency": "ALTER TABLE prediction_logs ADD COLUMN currency VARCHAR(12) DEFAULT 'USD'",
+            "confidence_low": "ALTER TABLE prediction_logs ADD COLUMN confidence_low FLOAT",
+            "confidence_high": "ALTER TABLE prediction_logs ADD COLUMN confidence_high FLOAT",
+            "occupancy_rate": "ALTER TABLE prediction_logs ADD COLUMN occupancy_rate FLOAT",
+            "revenue_estimate": "ALTER TABLE prediction_logs ADD COLUMN revenue_estimate FLOAT",
+            "competitiveness_score": "ALTER TABLE prediction_logs ADD COLUMN competitiveness_score FLOAT",
+            "request_payload": "ALTER TABLE prediction_logs ADD COLUMN request_payload JSON",
+            "response_payload": "ALTER TABLE prediction_logs ADD COLUMN response_payload JSON",
+        },
+    }
+
+    inspector = inspect(engine)
+    with engine.begin() as connection:
+        for table_name, table_migrations in migrations.items():
+            if not inspector.has_table(table_name):
+                continue
+            existing_columns = {column["name"] for column in inspector.get_columns(table_name)}
+            for column_name, statement in table_migrations.items():
+                if column_name not in existing_columns:
+                    connection.execute(text(statement))
+
+
+def init_db() -> None:
+    from app.models.domain import NotificationDB, PredictionLog, PropertyDB  # noqa: F401
+    from app.auth.models import UserDB  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
+    _sync_legacy_sqlite_schema()

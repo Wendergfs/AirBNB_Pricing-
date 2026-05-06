@@ -1,71 +1,63 @@
-"""
-Auth models — simple User ORM + Pydantic schemas.
-"""
 from datetime import datetime
-from typing import Optional
-from enum import Enum as PyEnum
 
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Enum as SAEnum
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.database import Base
+from app.models.domain import UserDB, UserRole
 
 
-class UserRole(str, PyEnum):
-    admin = "admin"
-    user  = "user"
-
-
-class UserDB(Base):
-    __tablename__ = "users"
-
-    id               = Column(Integer, primary_key=True, index=True)
-    email            = Column(String, unique=True, index=True, nullable=False)
-    username         = Column(String, unique=True, index=True, nullable=False)
-    hashed_password  = Column(String, nullable=False)
-    full_name        = Column(String, default="")
-    role             = Column(SAEnum(UserRole), default=UserRole.user, nullable=False)
-    is_active        = Column(Boolean, default=True)
-    created_at       = Column(DateTime, default=datetime.utcnow)
-    last_login       = Column(DateTime, nullable=True)
-
-
-# ── Request schemas ───────────────────────────────────────────────────────────
 class UserRegister(BaseModel):
-    email:     str = Field(..., min_length=5)
-    username:  str = Field(..., min_length=3, max_length=32)
-    password:  str = Field(..., min_length=4)
+    email: str = Field(..., min_length=5)
+    username: str = Field(..., min_length=3, max_length=32)
+    password: str = Field(..., min_length=8)
     full_name: str = Field("", max_length=100)
-    # Allow self-registering as admin with a secret code
-    admin_code: str = Field("", description="Set to 'ADMIN2024' to register as admin")
+    company: str = Field("", max_length=120)
+    role_preference: UserRole = UserRole.host
+    admin_invite_code: str = ""
 
 
 class UserLogin(BaseModel):
-    email:    str
+    email: str
     password: str
 
 
+class UserProfileUpdate(BaseModel):
+    full_name: str | None = Field(default=None, max_length=100)
+    company: str | None = Field(default=None, max_length=120)
+
+
 class UserOut(BaseModel):
-    id:         int
-    email:      str
-    username:   str
-    full_name:  str
-    role:       UserRole
-    is_active:  bool
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    username: str
+    full_name: str
+    company: str | None = None
+    role: UserRole | str
+    is_active: bool
     created_at: datetime
-    last_login: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
-
+    last_login: datetime | None = None
 
 class TokenResponse(BaseModel):
     access_token: str
-    token_type:   str = "bearer"
-    user:         UserOut
+    token_type: str = "bearer"
+    user: UserOut
 
 
 class AdminUserUpdate(BaseModel):
-    role:      Optional[UserRole] = None
-    is_active: Optional[bool]    = None
-    full_name: Optional[str]     = None
+    role: UserRole | None = None
+    is_active: bool | None = None
+    full_name: str | None = Field(default=None, max_length=100)
+    company: str | None = Field(default=None, max_length=120)
+
+
+class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    message: str
+    severity: str
+    category: str
+    is_read: bool
+    created_at: datetime

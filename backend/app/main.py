@@ -1,38 +1,36 @@
-"""
-Airbnb Smart Pricing API — main FastAPI application.
-"""
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from __future__ import annotations
+
+import logging
+import time
 from contextlib import asynccontextmanager
 
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.routes import admin, analytics, chat, listings, prediction
+from app.auth.routes import router as auth_router
 from app.core.config import settings
 from app.core.database import init_db
-from app.api.routes import prediction, analytics, listings, tunisia, chat, admin
-from app.auth.routes import router as auth_router
+from app.core.logging import configure_logging
+from app.core.metrics import metrics_store
+
+configure_logging()
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    logger.info("Database initialized")
     yield
 
 
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    description="""
-## 🏠 Global Airbnb Smart Pricing AI
-
-Multi-city price prediction & market intelligence platform.
-
-### Features
-- **Auth** — Simple register/login/logout with admin roles
-- **Price Prediction** — XGBoost model (10 global cities + 13 Tunisian cities)
-- **Tunisia Analytics** — Season, property type, amenity impact from 10k real listings
-- **RAG Chatbot** — TF-IDF retrieval over dataset knowledge base
-- **BI Dashboard** — City stats, trends, price gap, revenue projections
-- **Admin Panel** — User management, prediction logs, platform stats
-    """,
+    description="Production-style intelligent pricing, analytics, and decision platform for short-term rentals.",
     lifespan=lifespan,
 )
 
@@ -44,17 +42,43 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-PREFIX = "/api/v1"
-app.include_router(auth_router,       prefix=PREFIX)
-app.include_router(prediction.router, prefix=PREFIX)
-app.include_router(analytics.router,  prefix=PREFIX)
-app.include_router(listings.router,   prefix=PREFIX)
-app.include_router(tunisia.router,    prefix=PREFIX)
-app.include_router(chat.router,       prefix=PREFIX)
-app.include_router(admin.router,      prefix=PREFIX)
+
+@app.middleware("http")
+async def metrics_middleware(request: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = round((time.perf_counter() - started) * 1000, 2)
+    metrics_store.record(request.url.path, response.status_code, duration_ms)
+    response.headers["X-Process-Time-Ms"] = str(duration_ms)
+    return response
 
 
-@app.get("/", tags=["Health"])
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={"detail": exc.errors(), "message": "Request validation failed"},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_: Request, exc: Exception):
+    logger.exception("Unhandled application error: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"},
+    )
+
+
+app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
+app.include_router(prediction.router, prefix=settings.API_V1_PREFIX)
+app.include_router(analytics.router, prefix=settings.API_V1_PREFIX)
+app.include_router(listings.router, prefix=settings.API_V1_PREFIX)
+app.include_router(chat.router, prefix=settings.API_V1_PREFIX)
+app.include_router(admin.router, prefix=settings.API_V1_PREFIX)
+
+
+@app.get("/")
 def root():
     return {
         "app": settings.APP_NAME,
@@ -64,6 +88,11 @@ def root():
     }
 
 
-@app.get("/health", tags=["Health"])
+@app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/metrics")
+def metrics():
+    return metrics_store.snapshot()
