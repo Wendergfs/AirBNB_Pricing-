@@ -25,7 +25,7 @@ import {
   fetchZones,
 } from '../utils/api'
 import { getStoredToken } from '../utils/authStorage'
-import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
+import { DEFAULT_CITY, DEFAULT_COUNTRY, findMarket, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 const emptyProperty = {
   title: '',
@@ -64,7 +64,6 @@ export default function HostPage() {
   const { token, user, loading: authLoading } = useAuth()
   const resolvedToken = token || getStoredToken()
   const [referenceData, setReferenceData] = useState(null)
-  const [countryOptions] = useState(() => getCountryOptions())
   const [propertyTypeOptions, setPropertyTypeOptions] = useState([])
   const [zoneOptions, setZoneOptions] = useState([])
   const [properties, setProperties] = useState([])
@@ -81,12 +80,13 @@ export default function HostPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const formCityOptions = useMemo(() => getCityOptions(form.country), [form.country])
+  const countryOptions = useMemo(() => getCountryOptions(referenceData), [referenceData])
+  const formCityOptions = useMemo(() => getCityOptions(form.country, referenceData), [form.country, referenceData])
   const filterCityOptions = useMemo(() => {
-    if (filters.country !== 'all') return getCityOptions(filters.country)
+    if (filters.country !== 'all') return getCityOptions(filters.country, referenceData)
     const seen = new Set()
     return [
-      ...(referenceData?.markets || []).map((market) => ({ label: market.city, value: market.city })),
+      ...(referenceData?.markets || []).map((market) => ({ label: market.city, value: market.city, country: market.country })),
       ...properties.map((property) => ({ label: property.city, value: property.city })),
     ].filter((item) => {
       const key = item.value.toLowerCase()
@@ -269,7 +269,7 @@ export default function HostPage() {
                   setFilters((current) => ({
                     ...current,
                     country: nextCountry,
-                    city: nextCountry === 'all' ? 'all' : firstCityForCountry(nextCountry) || 'all',
+                    city: nextCountry === 'all' ? 'all' : firstCityForCountry(nextCountry, referenceData) || 'all',
                   }))
                 }}
               >
@@ -428,8 +428,8 @@ export default function HostPage() {
                 value={form.country}
                 onChange={(event) => {
                   const nextCountry = event.target.value
-                  const nextCity = firstCityForCountry(nextCountry) || form.city
-                  const market = (referenceData?.markets || []).find((item) => item.city === nextCity)
+                  const nextCity = firstCityForCountry(nextCountry, referenceData) || form.city
+                  const market = findMarket(referenceData, nextCity, nextCountry)
                   setForm((current) => ({
                     ...current,
                     country: nextCountry,
@@ -448,7 +448,7 @@ export default function HostPage() {
                 value={form.city}
                 onChange={(event) => {
                   const nextCity = event.target.value
-                  const market = (referenceData?.markets || []).find((item) => item.city === nextCity)
+                  const market = findMarket(referenceData, nextCity, form.country)
                   setForm((current) => ({
                     ...current,
                     city: nextCity,

@@ -4,31 +4,49 @@ import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import MarketMap from '../components/MarketMap'
 import { Badge, EmptyState, Card, Input, KpiCard, LoadingState, SectionTitle, Select, formatCurrency } from '../components/ui'
-import { fetchDashboard } from '../utils/api'
+import { fetchDashboard, fetchMarketMap, fetchReferenceData } from '../utils/api'
 import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 export default function DashboardPage() {
   const { token, user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [countries] = useState(() => getCountryOptions())
+  const [referenceData, setReferenceData] = useState(null)
+  const [countries, setCountries] = useState([])
   const [country, setCountry] = useState(() => searchParams.get('country') || DEFAULT_COUNTRY)
   const [city, setCity] = useState(() => searchParams.get('city') || DEFAULT_CITY)
-  const [cityOptions, setCityOptions] = useState(() => getCityOptions(searchParams.get('country') || DEFAULT_COUNTRY))
+  const [cityOptions, setCityOptions] = useState([])
   const [dashboard, setDashboard] = useState(null)
+  const [mapCountry, setMapCountry] = useState(() => searchParams.get('country') || DEFAULT_COUNTRY)
+  const [mapCity, setMapCity] = useState(() => searchParams.get('city') || DEFAULT_CITY)
+  const [mapCityOptions, setMapCityOptions] = useState([])
+  const [mapPoints, setMapPoints] = useState([])
+  const [mapZone, setMapZone] = useState('all')
+  const [mapLoading, setMapLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    fetchReferenceData()
+      .then((reference) => {
+        setReferenceData(reference)
+        setCountries(getCountryOptions(reference))
+        setCityOptions(getCityOptions(country, reference))
+        setMapCityOptions(getCityOptions(mapCountry, reference))
+      })
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     const nextCity = searchParams.get('city')
     const nextCountry = searchParams.get('country')
     if (nextCountry && nextCountry !== country) {
       setCountry(nextCountry)
-      setCityOptions(getCityOptions(nextCountry))
+      setCityOptions(getCityOptions(nextCountry, referenceData))
     }
     if (nextCity && nextCity !== city) {
       setCity(nextCity)
     }
-  }, [searchParams, city, country])
+  }, [searchParams, city, country, referenceData])
 
   useEffect(() => {
     setLoading(true)
@@ -41,7 +59,22 @@ export default function DashboardPage() {
       .finally(() => setLoading(false))
   }, [city, country, token])
 
+  useEffect(() => {
+    if (!mapCity || !mapCountry) return
+    setMapLoading(true)
+    setMapZone('all')
+    fetchMarketMap(mapCity, mapCountry)
+      .then(setMapPoints)
+      .catch(() => setMapPoints([]))
+      .finally(() => setMapLoading(false))
+  }, [mapCity, mapCountry])
+
   if (loading && !dashboard) return <LoadingState />
+
+  const mapZoneOptions = [...new Set(mapPoints.map((point) => point.zone))].sort()
+  const visibleMapPoints = mapZone === 'all'
+    ? mapPoints
+    : mapPoints.filter((point) => point.zone === mapZone)
 
   return (
     <div className="space-y-6 page-enter">
@@ -55,10 +88,10 @@ export default function DashboardPage() {
               value={country}
               onChange={(event) => {
                 const nextCountry = event.target.value
-                const nextCity = firstCityForCountry(nextCountry) || city
+                const nextCity = firstCityForCountry(nextCountry, referenceData) || city
                 setCountry(nextCountry)
                 setCity(nextCity)
-                setCityOptions(getCityOptions(nextCountry))
+                setCityOptions(getCityOptions(nextCountry, referenceData))
                 setSearchParams({ country: nextCountry, city: nextCity })
               }}
             >
@@ -132,8 +165,53 @@ export default function DashboardPage() {
 
       <div className="grid gap-6 xl:grid-cols-[1.1fr,0.9fr]">
         <div>
-          <SectionTitle eyebrow="Geography" title="Market map" description="Click markers to inspect zone-level revenue and competitiveness." />
-          <MarketMap points={dashboard?.market_map || []} />
+          <SectionTitle
+            eyebrow="Geography"
+            title="Market map"
+            description="Switch country, market, and zone to inspect neighborhood-level revenue and competitiveness."
+            actions={
+              <div className="grid w-full gap-3 md:w-[680px] md:grid-cols-3">
+                <Select
+                  label="Country"
+                  value={mapCountry}
+                  onChange={(event) => {
+                    const nextCountry = event.target.value
+                    const nextCities = getCityOptions(nextCountry, referenceData)
+                    const nextCity = nextCities[0]?.value || mapCity
+                    setMapCountry(nextCountry)
+                    setMapCity(nextCity)
+                    setMapCityOptions(nextCities)
+                  }}
+                >
+                  {countries.map((item) => (
+                    <option key={item.value} value={item.value}>{item.label}</option>
+                  ))}
+                </Select>
+                <Select
+                  label="Market"
+                  value={mapCity}
+                  onChange={(event) => setMapCity(event.target.value)}
+                >
+                  {mapCityOptions.map((item) => (
+                    <option key={`${item.country}-${item.value}`} value={item.value}>{item.label}</option>
+                  ))}
+                </Select>
+                <Select
+                  label="Zone"
+                  value={mapZone}
+                  onChange={(event) => setMapZone(event.target.value)}
+                >
+                  <option value="all">All zones</option>
+                  {mapZoneOptions.map((zone) => (
+                    <option key={zone} value={zone}>{zone}</option>
+                  ))}
+                </Select>
+              </div>
+            }
+          />
+          <div className="mt-4">
+            {mapLoading ? <LoadingState label="Loading market map..." /> : <MarketMap points={visibleMapPoints} />}
+          </div>
         </div>
         <Card>
           <p className="text-sm font-semibold text-slate-900">Top recommendations</p>

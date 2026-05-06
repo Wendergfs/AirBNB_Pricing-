@@ -66,18 +66,21 @@ def market_map(city: str | None = None, country: str | None = None) -> list[dict
     for market in selected_markets:
         for zone in market.zones:
             rng = random.Random(_seed(f"{market.city}-{zone.name}"))
-            avg_price = round(market.avg_price_usd * zone.multiplier * rng.uniform(0.95, 1.07), 2)
+            avg_price_usd = round(market.avg_price_usd * zone.multiplier * rng.uniform(0.95, 1.07), 2)
+            avg_price = round(avg_price_usd / market.usd_per_local_unit, 2)
             occupancy = round(min(max(market.default_occupancy_rate + rng.uniform(-0.06, 0.06), 0.35), 0.9), 2)
+            predicted_price = round(avg_price * rng.uniform(0.94, 1.08), 2)
             points.append(
                 {
                     "id": f"{market.city}-{zone.name}".lower().replace(" ", "-"),
                     "title": f"{zone.name} benchmark",
                     "city": market.city,
                     "zone": zone.name,
+                    "currency": market.currency,
                     "latitude": round(zone.lat + rng.uniform(-0.01, 0.01), 5),
                     "longitude": round(zone.lon + rng.uniform(-0.01, 0.01), 5),
                     "avg_price": avg_price,
-                    "predicted_price": round(avg_price * rng.uniform(0.94, 1.08), 2),
+                    "predicted_price": predicted_price,
                     "occupancy_rate": occupancy,
                     "revenue_potential": round(avg_price * occupancy * 30, 2),
                     "competitiveness_score": round(rng.uniform(66, 94), 1),
@@ -91,7 +94,8 @@ def zone_comparison(city: str, country: str | None = None) -> list[dict]:
     insights = []
     for zone in market.zones:
         rng = random.Random(_seed(f"zone-{city}-{zone.name}"))
-        avg_price = round(market.avg_price_usd * zone.multiplier * rng.uniform(0.96, 1.08), 2)
+        avg_price_usd = round(market.avg_price_usd * zone.multiplier * rng.uniform(0.96, 1.08), 2)
+        avg_price = round(avg_price_usd / market.usd_per_local_unit, 2)
         occupancy = round(min(max(market.default_occupancy_rate + rng.uniform(-0.05, 0.07), 0.35), 0.9), 2)
         supply = round(rng.uniform(0.4, 1.0), 2)
         demand = round(min(max(market.demand_index + rng.uniform(-0.08, 0.12), 0.72), 1.35), 2)

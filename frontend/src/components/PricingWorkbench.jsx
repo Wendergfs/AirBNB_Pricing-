@@ -13,7 +13,7 @@ import {
 } from 'recharts'
 import { Badge, Button, Card, Input, Select, formatCurrency } from './ui'
 import { predictPrice, simulatePricing } from '../utils/api'
-import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
+import { DEFAULT_CITY, DEFAULT_COUNTRY, findMarket, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 const baseForm = {
   city: DEFAULT_CITY,
@@ -41,7 +41,7 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
     () => Object.fromEntries((referenceData?.markets || []).map((market) => [market.city, market])),
     [referenceData]
   )
-  const countryOptions = useMemo(() => getCountryOptions(), [])
+  const countryOptions = useMemo(() => getCountryOptions(referenceData), [referenceData])
 
   const seeded = useMemo(() => {
     if (!propertySeed) return baseForm
@@ -73,7 +73,7 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
   const [simulation, setSimulation] = useState(null)
   const [loading, setLoading] = useState(false)
 
-  const cityOptions = useMemo(() => getCityOptions(form.country), [form.country])
+  const cityOptions = useMemo(() => getCityOptions(form.country, referenceData), [form.country, referenceData])
 
   useEffect(() => {
     setForm(seeded)
@@ -141,8 +141,8 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
             value={form.country}
             onChange={(event) => {
               const nextCountry = event.target.value
-              const nextCity = firstCityForCountry(nextCountry) || form.city
-              const nextMarket = marketLookup[nextCity]
+              const nextCity = firstCityForCountry(nextCountry, referenceData) || form.city
+              const nextMarket = findMarket(referenceData, nextCity, nextCountry)
               setForm((current) => ({
                 ...current,
                 country: nextCountry,
@@ -161,7 +161,7 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
             value={form.city}
             onChange={(event) => {
               const nextCity = event.target.value
-              const nextMarket = marketLookup[nextCity]
+              const nextMarket = findMarket(referenceData, nextCity, form.country) || marketLookup[nextCity]
               setForm((current) => ({
                 ...current,
                 city: nextCity,

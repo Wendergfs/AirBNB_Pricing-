@@ -3,15 +3,16 @@ import { ArrowUpRight, BriefcaseBusiness, LineChart, Radar } from 'lucide-react'
 import { Card, EmptyState, Input, KpiCard, LoadingState, SectionTitle, Select, formatCurrency } from '../components/ui'
 import MarketMap from '../components/MarketMap'
 import { useAuth } from '../context/useAuth'
-import { fetchDashboard, fetchPredictionHistory, fetchZoneComparison } from '../utils/api'
+import { fetchDashboard, fetchPredictionHistory, fetchReferenceData, fetchZoneComparison } from '../utils/api'
 import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 export default function InvestorPage() {
   const { token, user } = useAuth()
-  const [countries] = useState(() => getCountryOptions())
+  const [referenceData, setReferenceData] = useState(null)
+  const [countries, setCountries] = useState([])
   const [country, setCountry] = useState(DEFAULT_COUNTRY)
   const [city, setCity] = useState(DEFAULT_CITY)
-  const [cityOptions, setCityOptions] = useState(() => getCityOptions(DEFAULT_COUNTRY))
+  const [cityOptions, setCityOptions] = useState([])
   const [dashboard, setDashboard] = useState(null)
   const [history, setHistory] = useState([])
   const [zones, setZones] = useState([])
@@ -21,8 +22,11 @@ export default function InvestorPage() {
 
   useEffect(() => {
     setHistoryLoading(true)
-    fetchPredictionHistory(token)
-      .then((historyRows) => {
+    Promise.all([fetchReferenceData(), fetchPredictionHistory(token)])
+      .then(([reference, historyRows]) => {
+        setReferenceData(reference)
+        setCountries(getCountryOptions(reference))
+        setCityOptions(getCityOptions(DEFAULT_COUNTRY, reference))
         setHistory(historyRows)
       })
       .catch((err) => {
@@ -106,10 +110,10 @@ export default function InvestorPage() {
               value={country}
               onChange={(event) => {
                 const nextCountry = event.target.value
-                const nextCity = firstCityForCountry(nextCountry) || city
+                const nextCity = firstCityForCountry(nextCountry, referenceData) || city
                 setCountry(nextCountry)
                 setCity(nextCity)
-                setCityOptions(getCityOptions(nextCountry))
+                setCityOptions(getCityOptions(nextCountry, referenceData))
               }}
             >
               {countries.map((item) => (

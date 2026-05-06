@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Heart, MapPinned, Search, Sparkles, Star, TrendingUp } from 'lucide-react'
 import { Badge, Button, Card, Input, LoadingState, Select } from '../components/ui'
-import { fetchPropertyTypes } from '../utils/api'
+import { fetchPropertyTypes, fetchReferenceData } from '../utils/api'
 import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 const featuredCards = [
@@ -12,8 +12,9 @@ const featuredCards = [
 ]
 
 export default function LandingPage() {
+  const [referenceData, setReferenceData] = useState(null)
   const [cities, setCities] = useState([])
-  const [countries] = useState(() => getCountryOptions())
+  const [countries, setCountries] = useState([])
   const [propertyTypes, setPropertyTypes] = useState([])
   const [filters, setFilters] = useState({
     country: DEFAULT_COUNTRY,
@@ -23,10 +24,13 @@ export default function LandingPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchPropertyTypes()
-      .then((typeRows) => {
+    Promise.all([fetchReferenceData(), fetchPropertyTypes()])
+      .then(([reference, typeRows]) => {
+        const countryRows = getCountryOptions(reference)
+        setReferenceData(reference)
         setPropertyTypes(typeRows)
-        setCities(getCityOptions(DEFAULT_COUNTRY))
+        setCountries(countryRows)
+        setCities(getCityOptions(DEFAULT_COUNTRY, reference))
       })
       .finally(() => setLoading(false))
   }, [])
@@ -79,12 +83,12 @@ export default function LandingPage() {
                   value={filters.country}
                   onChange={(event) => {
                     const nextCountry = event.target.value
-                    const nextCities = getCityOptions(nextCountry)
+                    const nextCities = getCityOptions(nextCountry, referenceData)
                     setCities(nextCities)
                     setFilters((current) => ({
                       ...current,
                       country: nextCountry,
-                      city: firstCityForCountry(nextCountry) || current.city,
+                      city: firstCityForCountry(nextCountry, referenceData) || current.city,
                     }))
                   }}
                 >

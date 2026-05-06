@@ -1,5 +1,6 @@
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet'
-import { Card, formatCurrency } from './ui'
+import { useEffect, useMemo } from 'react'
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet'
+import { Badge, Card, EmptyState, formatCurrency } from './ui'
 
 function radiusFromPrice(price) {
   return Math.max(8, Math.min(24, Math.round(price / 18)))
@@ -11,12 +12,51 @@ function colorFromScore(score) {
   return '#f59e0b'
 }
 
-export default function MarketMap({ points = [], currency = 'USD' }) {
-  const center = points.length ? [points[0].latitude, points[0].longitude] : [40.71, -74.0]
+function MapViewport({ points }) {
+  const map = useMap()
+
+  useEffect(() => {
+    if (!points.length) return
+    const bounds = points.map((point) => [point.latitude, point.longitude])
+    map.fitBounds(bounds, { padding: [42, 42], maxZoom: 13 })
+    map.invalidateSize()
+  }, [map, points])
+
+  return null
+}
+
+export default function MarketMap({ points = [], currency, title = 'Neighborhood pricing map' }) {
+  const center = useMemo(
+    () => (points.length ? [points[0].latitude, points[0].longitude] : [36.8065, 10.1815]),
+    [points]
+  )
+  const activeCurrency = currency || points[0]?.currency || 'USD'
+
+  if (!points.length) {
+    return (
+      <EmptyState
+        title="No neighborhood data"
+        description="Pick a supported market with pricing data to load zone-level map signals."
+      />
+    )
+  }
 
   return (
-    <Card className="h-[420px] overflow-hidden p-3">
-      <MapContainer center={center} zoom={points.length > 4 ? 11 : 12} scrollWheelZoom className="h-full w-full">
+    <Card className="overflow-hidden p-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
+        <div>
+          <p className="text-sm font-semibold text-slate-900">{title}</p>
+          <p className="text-xs text-slate-500">{points[0].city} · {points.length} priced zones</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Badge tone="success">Strong</Badge>
+          <Badge tone="accent">Balanced</Badge>
+          <Badge tone="warning">Watch</Badge>
+        </div>
+      </div>
+      <div className="h-[420px] overflow-hidden rounded-[22px]">
+        <MapContainer center={center} zoom={points.length > 4 ? 11 : 12} scrollWheelZoom className="h-full w-full">
+        <MapViewport points={points} />
         <TileLayer
           attribution='&copy; OpenStreetMap contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -36,14 +76,16 @@ export default function MarketMap({ points = [], currency = 'USD' }) {
               <div className="space-y-2 font-sans">
                 <p className="font-semibold text-slate-900">{point.zone}</p>
                 <p className="text-xs text-slate-500">{point.city}</p>
-                <p className="text-sm text-slate-700">Avg price: {formatCurrency(point.avg_price, currency)}</p>
-                <p className="text-sm text-slate-700">Predicted: {formatCurrency(point.predicted_price, currency)}</p>
-                <p className="text-sm text-slate-700">Revenue: {formatCurrency(point.revenue_potential, currency)}</p>
+                <p className="text-sm text-slate-700">Avg price: {formatCurrency(point.avg_price, activeCurrency)}</p>
+                <p className="text-sm text-slate-700">Predicted: {formatCurrency(point.predicted_price, activeCurrency)}</p>
+                <p className="text-sm text-slate-700">Revenue: {formatCurrency(point.revenue_potential, activeCurrency)}</p>
+                <p className="text-sm text-slate-700">Score: {point.competitiveness_score}</p>
               </div>
             </Popup>
           </CircleMarker>
         ))}
-      </MapContainer>
+        </MapContainer>
+      </div>
     </Card>
   )
 }
