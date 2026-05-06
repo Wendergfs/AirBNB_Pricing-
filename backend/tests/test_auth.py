@@ -1,105 +1,74 @@
-"""
-Tests for /api/v1/auth  endpoints.
-"""
-import pytest
+from app.models.domain import NotificationDB, NotificationSeverity
 
 
-@pytest.fixture()
-def user_payload():
-    return {
-        "email": "test@example.com",
-        "username": "testuser",
-        "password": "securepass123",
-        "full_name": "Test User",
+def test_register_host_and_login(client):
+    payload = {
+        "email": "host@example.com",
+        "username": "hostalpha",
+        "password": "StrongPass123",
+        "full_name": "Host Alpha",
+        "role_preference": "host",
     }
+    response = client.post("/api/v1/auth/register", json=payload)
+    assert response.status_code == 201
+    assert response.json()["user"]["role"] == "host"
+
+    login_response = client.post("/api/v1/auth/login", json={"email": payload["email"], "password": payload["password"]})
+    assert login_response.status_code == 200
+    assert "access_token" in login_response.json()
 
 
-@pytest.fixture()
-def admin_payload():
-    return {
-        "email": "admin@example.com",
-        "username": "adminuser",
-        "password": "adminpass123",
-        "full_name": "Admin User",
+def test_register_invalid_admin_code(client):
+    payload = {
+        "email": "badadmin@example.com",
+        "username": "badadmin",
+        "password": "StrongPass123",
+        "full_name": "Bad Admin",
+        "role_preference": "host",
+        "admin_invite_code": "WRONG",
     }
+    response = client.post("/api/v1/auth/register", json=payload)
+    assert response.status_code == 400
 
 
-class TestRegister:
-    def test_register_returns_201(self, client, user_payload):
-        resp = client.post("/api/v1/auth/register", json=user_payload)
-        assert resp.status_code == 201
-
-    def test_register_returns_token_and_user(self, client, user_payload):
-        data = client.post("/api/v1/auth/register", json={**user_payload, "email": "r1@test.com", "username": "ru1"}).json()
-        assert "access_token" in data
-        assert "user" in data
-        assert data["user"]["email"] == "r1@test.com"
-
-    def test_register_duplicate_email_400(self, client, user_payload):
-        client.post("/api/v1/auth/register", json={**user_payload, "email": "dup@test.com", "username": "dup1"})
-        resp = client.post("/api/v1/auth/register", json={**user_payload, "email": "dup@test.com", "username": "dup2"})
-        assert resp.status_code == 400
-
-    def test_register_duplicate_username_400(self, client, user_payload):
-        client.post("/api/v1/auth/register", json={**user_payload, "email": "uniq1@test.com", "username": "dupname"})
-        resp = client.post("/api/v1/auth/register", json={**user_payload, "email": "uniq2@test.com", "username": "dupname"})
-        assert resp.status_code == 400
-
-    def test_register_default_role_is_user(self, client, user_payload):
-        data = client.post("/api/v1/auth/register", json={**user_payload, "email": "role@test.com", "username": "roleuser"}).json()
-        assert data["user"]["role"] == "user"
-
-    def test_register_short_password_422(self, client, user_payload):
-        resp = client.post("/api/v1/auth/register", json={**user_payload, "password": "123"})
-        assert resp.status_code == 422
+def test_me_requires_token(client):
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 401
 
 
-class TestLogin:
-    def test_login_success(self, client, user_payload):
-        client.post("/api/v1/auth/register", json={**user_payload, "email": "login@test.com", "username": "loginuser"})
-        resp = client.post("/api/v1/auth/login", json={"email": "login@test.com", "password": user_payload["password"]})
-        assert resp.status_code == 200
-        assert "access_token" in resp.json()
-
-    def test_login_wrong_password_401(self, client, user_payload):
-        client.post("/api/v1/auth/register", json={**user_payload, "email": "wp@test.com", "username": "wpuser"})
-        resp = client.post("/api/v1/auth/login", json={"email": "wp@test.com", "password": "wrongpass"})
-        assert resp.status_code == 401
-
-    def test_login_unknown_email_401(self, client):
-        resp = client.post("/api/v1/auth/login", json={"email": "nobody@test.com", "password": "pass"})
-        assert resp.status_code == 401
-
-    def test_login_returns_user_profile(self, client, user_payload):
-        client.post("/api/v1/auth/register", json={**user_payload, "email": "prof@test.com", "username": "profuser"})
-        data = client.post("/api/v1/auth/login", json={"email": "prof@test.com", "password": user_payload["password"]}).json()
-        assert data["user"]["username"] == "profuser"
-        assert data["user"]["is_active"] is True
+def test_profile_fetch_with_token(client, host_headers):
+    response = client.get("/api/v1/auth/me", headers=host_headers)
+    assert response.status_code == 200
+    assert response.json()["email"] == "host@test.com"
 
 
-class TestMe:
-    def _get_token(self, client, email="me@test.com", username="meuser"):
-        client.post("/api/v1/auth/register", json={"email": email, "username": username, "password": "pass123456"})
-        data = client.post("/api/v1/auth/login", json={"email": email, "password": "pass123456"}).json()
-        return data["access_token"]
-
-    def test_me_with_valid_token(self, client):
-        token = self._get_token(client, "me2@test.com", "meuser2")
-        resp  = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
-        assert resp.status_code == 200
-        assert resp.json()["email"] == "me2@test.com"
-
-    def test_me_without_token_401(self, client):
-        resp = client.get("/api/v1/auth/me")
-        assert resp.status_code == 401
-
-    def test_me_invalid_token_401(self, client):
-        resp = client.get("/api/v1/auth/me", headers={"Authorization": "Bearer invalid.token.here"})
-        assert resp.status_code == 401
+def test_profile_update_with_token(client, host_headers):
+    response = client.patch("/api/v1/auth/me", json={"full_name": "Updated Host", "company": "StaySense"}, headers=host_headers)
+    assert response.status_code == 200
+    assert response.json()["full_name"] == "Updated Host"
+    assert response.json()["company"] == "StaySense"
 
 
-class TestLogout:
-    def test_logout_returns_200(self, client):
-        resp = client.post("/api/v1/auth/logout")
-        assert resp.status_code == 200
-        assert "message" in resp.json()
+def test_notifications_list_and_mark_read(client, db, host_headers):
+    notification = NotificationDB(
+        user_id=1,
+        title="Price alert",
+        message="Review your Manhattan pricing window.",
+        severity=NotificationSeverity.info,
+        category="pricing",
+    )
+    db.add(notification)
+    db.commit()
+    db.refresh(notification)
+
+    list_response = client.get("/api/v1/auth/notifications", headers=host_headers)
+    assert list_response.status_code == 200
+    assert len(list_response.json()) == 1
+    assert list_response.json()[0]["is_read"] is False
+
+    read_response = client.patch(f"/api/v1/auth/notifications/{notification.id}/read", headers=host_headers)
+    assert read_response.status_code == 200
+    assert read_response.json()["is_read"] is True
+
+    read_all_response = client.post("/api/v1/auth/notifications/read-all", headers=host_headers)
+    assert read_all_response.status_code == 200

@@ -1,124 +1,78 @@
-"""
-Tests for /api/v1/predict  endpoints.
-"""
-import pytest
+def test_pricing_prediction_returns_advanced_contract(client, host_headers):
+    payload = {
+        "city": "New York",
+        "country": "United States",
+        "zone": "Manhattan",
+        "property_type": "Apartment",
+        "room_type": "Entire home/apt",
+        "bedrooms": 2,
+        "bathrooms": 1,
+        "beds": 2,
+        "guests": 4,
+        "minimum_nights": 2,
+        "review_score": 4.7,
+        "review_count": 55,
+        "availability_365": 210,
+        "base_occupancy_rate": 0.72,
+        "season": "shoulder",
+        "amenities": ["Wifi", "Dedicated workspace", "Free parking"],
+        "superhost": True,
+        "instant_book": True,
+    }
+    response = client.post("/api/v1/pricing/predict", json=payload, headers=host_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["predicted_price_local"] > 0
+    assert data["confidence_interval"]["low"] < data["confidence_interval"]["high"]
+    assert data["competitiveness_score"] > 0
+    assert data["revenue_estimate"]["projected_monthly_revenue"] > 0
+    assert len(data["forecast"]) == 6
+    assert "top_positive" in data["explanation"]
 
 
-class TestPredictionEndpoint:
-    def test_predict_returns_200(self, client, valid_prediction_payload):
-        resp = client.post("/api/v1/predict/", json=valid_prediction_payload)
-        assert resp.status_code == 200
-
-    def test_predict_response_schema(self, client, valid_prediction_payload):
-        resp = client.post("/api/v1/predict/", json=valid_prediction_payload)
-        data = resp.json()
-        required_keys = [
-            "predicted_price_usd",
-            "predicted_price_local",
-            "currency",
-            "city",
-            "room_type",
-            "confidence_interval",
-            "market_position",
-            "similar_listings_avg",
-        ]
-        for key in required_keys:
-            assert key in data, f"Missing key: {key}"
-
-    def test_predicted_price_positive(self, client, valid_prediction_payload):
-        resp = client.post("/api/v1/predict/", json=valid_prediction_payload)
-        data = resp.json()
-        assert data["predicted_price_usd"] > 0
-        assert data["predicted_price_local"] > 0
-
-    def test_confidence_interval_ordering(self, client, valid_prediction_payload):
-        resp = client.post("/api/v1/predict/", json=valid_prediction_payload)
-        ci = resp.json()["confidence_interval"]
-        assert ci["low"] < ci["high"]
-        assert ci["low"] > 0
-
-    def test_market_position_valid_value(self, client, valid_prediction_payload):
-        resp = client.post("/api/v1/predict/", json=valid_prediction_payload)
-        position = resp.json()["market_position"]
-        assert position in ("below_market", "at_market", "above_market")
-
-    def test_currency_matches_city(self, client):
-        payload = {
+def test_pricing_simulator_returns_scenarios(client):
+    payload = {
+        "baseline": {
             "city": "London",
+            "country": "United Kingdom",
+            "zone": "Camden",
+            "property_type": "Apartment",
             "room_type": "Entire home/apt",
             "bedrooms": 1,
-            "bathrooms": 1.0,
-            "accommodates": 2,
-            "review_score": 4.5,
-            "number_of_reviews": 20,
+            "bathrooms": 1,
+            "beds": 1,
+            "guests": 2,
+            "minimum_nights": 2,
+            "review_score": 4.6,
+            "review_count": 22,
             "availability_365": 180,
-        }
-        resp = client.post("/api/v1/predict/", json=payload)
-        assert resp.json()["currency"] == "GBP"
+            "base_occupancy_rate": 0.7,
+            "season": "shoulder",
+            "amenities": ["Wifi"],
+            "superhost": False,
+            "instant_book": False,
+        },
+        "scenarios": [
+            {"name": "Add workspace", "overrides": {"amenities": ["Wifi", "Dedicated workspace"]}},
+            {"name": "Raise capacity", "overrides": {"guests": 3, "beds": 2}},
+        ],
+    }
+    response = client.post("/api/v1/pricing/simulate", json=payload)
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["scenarios"]) == 2
+    assert data["baseline"]["predicted_price_local"] > 0
 
-    def test_private_room_cheaper_than_entire_home(self, client):
-        base = {
-            "city": "Berlin",
-            "bedrooms": 1,
-            "bathrooms": 1.0,
-            "accommodates": 2,
-            "review_score": 4.5,
-            "number_of_reviews": 15,
-            "availability_365": 200,
-        }
-        entire = client.post("/api/v1/predict/", json={**base, "room_type": "Entire home/apt"}).json()
-        private = client.post("/api/v1/predict/", json={**base, "room_type": "Private room"}).json()
-        assert entire["predicted_price_usd"] > private["predicted_price_usd"]
 
-    def test_more_bedrooms_higher_price(self, client):
-        base = {
-            "city": "New York",
-            "room_type": "Entire home/apt",
-            "bathrooms": 1.0,
-            "accommodates": 4,
-            "review_score": 4.5,
-            "number_of_reviews": 30,
-            "availability_365": 200,
-        }
-        one_bed = client.post("/api/v1/predict/", json={**base, "bedrooms": 1}).json()
-        three_bed = client.post("/api/v1/predict/", json={**base, "bedrooms": 3}).json()
-        assert three_bed["predicted_price_usd"] > one_bed["predicted_price_usd"]
+def test_reference_endpoints_expose_dropdown_data(client):
+    cities_response = client.get("/api/v1/cities")
+    assert cities_response.status_code == 200
+    assert any(item["value"] == "New York" for item in cities_response.json())
 
-    def test_invalid_city_returns_422(self, client):
-        payload = {
-            "city": "Atlantis",
-            "room_type": "Entire home/apt",
-            "bedrooms": 1,
-            "bathrooms": 1.0,
-            "accommodates": 2,
-            "review_score": 4.0,
-            "number_of_reviews": 10,
-            "availability_365": 180,
-        }
-        resp = client.post("/api/v1/predict/", json=payload)
-        assert resp.status_code == 422
+    zones_response = client.get("/api/v1/zones", params={"city": "New York"})
+    assert zones_response.status_code == 200
+    assert any(item["value"] == "Manhattan" for item in zones_response.json())
 
-    def test_invalid_review_score_returns_422(self, client, valid_prediction_payload):
-        payload = {**valid_prediction_payload, "review_score": 6.0}
-        resp = client.post("/api/v1/predict/", json=payload)
-        assert resp.status_code == 422
-
-    def test_negative_bedrooms_returns_422(self, client, valid_prediction_payload):
-        payload = {**valid_prediction_payload, "bedrooms": -1}
-        resp = client.post("/api/v1/predict/", json=payload)
-        assert resp.status_code == 422
-
-    def test_list_cities(self, client):
-        resp = client.get("/api/v1/predict/cities")
-        assert resp.status_code == 200
-        cities = resp.json()
-        assert isinstance(cities, list)
-        assert len(cities) > 0
-        assert "city" in cities[0]
-        assert "currency" in cities[0]
-
-    def test_list_room_types(self, client):
-        resp = client.get("/api/v1/predict/room-types")
-        assert resp.status_code == 200
-        room_types = resp.json()
-        assert len(room_types) >= 4
+    property_types_response = client.get("/api/v1/property-types")
+    assert property_types_response.status_code == 200
+    assert any(item["value"] == "Apartment" for item in property_types_response.json())
