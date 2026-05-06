@@ -1,203 +1,263 @@
-import { useState } from 'react'
-import axios from 'axios'
-import { Users, BarChart3, Shield, Trash2, RefreshCw, TrendingUp } from 'lucide-react'
-import { Card, SectionTitle, LoadingState, ErrorState, Badge, KpiCard } from '../components/ui'
-import { useAsync } from '../hooks/useAsync'
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, ShieldCheck, UserCog, Users } from 'lucide-react'
+import { Badge, Button, Card, EmptyState, LoadingState, SectionTitle } from '../components/ui'
+import { useAuth } from '../context/useAuth'
+import { fetchAdminOverview, fetchAdminUsers, updateAdminUser } from '../utils/api'
 
-const fetchStats   = () => axios.get('/api/v1/admin/stats').then(r => r.data)
-const fetchUsers   = () => axios.get('/api/v1/admin/users').then(r => r.data)
-const fetchLogs    = () => axios.get('/api/v1/admin/prediction-logs?limit=20').then(r => r.data)
-
-const ROLE_COLORS = { admin: 'coral', user: 'default' }
+function formatApiDetail(detail) {
+  if (detail == null) return 'Request failed'
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    return detail.map((item) => (typeof item === 'object' && item?.msg ? item.msg : JSON.stringify(item))).join(' · ')
+  }
+  if (typeof detail === 'object' && detail?.message) return String(detail.message)
+  return 'Request failed'
+}
 
 export default function AdminPage() {
-  const [tab, setTab] = useState('overview')
+  const { token, user: authUser } = useAuth()
+  const [overview, setOverview] = useState(null)
+  const [users, setUsers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [userActionError, setUserActionError] = useState('')
+  const [savingUserId, setSavingUserId] = useState(null)
 
-  const { data: stats, loading: sLoad, error: sErr, refetch: rStats } = useAsync(fetchStats)
-  const { data: users, loading: uLoad, error: uErr, refetch: rUsers } = useAsync(fetchUsers)
-  const { data: logs,  loading: lLoad, error: lErr }                  = useAsync(fetchLogs)
-
-  async function toggleRole(user) {
-    const newRole = user.role === 'admin' ? 'user' : 'admin'
-    await axios.patch(`/api/v1/admin/users/${user.id}`, { role: newRole })
-    rUsers()
+  async function load() {
+    setLoading(true)
+    setError('')
+    try {
+      const [overviewPayload, usersPayload] = await Promise.all([fetchAdminOverview(token), fetchAdminUsers(token)])
+      setOverview(overviewPayload)
+      setUsers(usersPayload)
+      setUserActionError('')
+    } catch (err) {
+      setError(formatApiDetail(err?.response?.data?.detail) || 'Unable to load the admin control plane.')
+    } finally {
+      setLoading(false)
+    }
   }
 
-  async function toggleActive(user) {
-    await axios.patch(`/api/v1/admin/users/${user.id}`, { is_active: !user.is_active })
-    rUsers()
+  useEffect(() => {
+    load()
+  }, [token])
+
+  async function promoteToInvestor(userId) {
+    setUserActionError('')
+    setSavingUserId(userId)
+    try {
+      await updateAdminUser(userId, { role: 'investor' }, token)
+      await load()
+    } catch (err) {
+      setUserActionError(formatApiDetail(err?.response?.data?.detail))
+    } finally {
+      setSavingUserId(null)
+    }
   }
 
-  async function deleteUser(id) {
-    if (!confirm('Delete this user?')) return
-    await axios.delete(`/api/v1/admin/users/${id}`)
-    rUsers()
+  async function promoteToHost(userId) {
+    setUserActionError('')
+    setSavingUserId(userId)
+    try {
+      await updateAdminUser(userId, { role: 'host' }, token)
+      await load()
+    } catch (err) {
+      setUserActionError(formatApiDetail(err?.response?.data?.detail))
+    } finally {
+      setSavingUserId(null)
+    }
   }
 
-  const TABS = [
-    { id: 'overview', label: 'Overview',    Icon: BarChart3 },
-    { id: 'users',    label: 'Users',       Icon: Users     },
-    { id: 'logs',     label: 'Pred. Logs',  Icon: TrendingUp },
-  ]
+  async function toggleUser(user) {
+    setUserActionError('')
+    setSavingUserId(user.id)
+    try {
+      await updateAdminUser(user.id, { is_active: !user.is_active }, token)
+      await load()
+    } catch (err) {
+      setUserActionError(formatApiDetail(err?.response?.data?.detail))
+    } finally {
+      setSavingUserId(null)
+    }
+  }
+
+  const userMix = useMemo(() => {
+    const hostLike = (role) => role === 'host' || role === 'user'
+    return {
+      admins: users.filter((user) => user.role === 'admin').length,
+      hosts: users.filter((user) => hostLike(user.role)).length,
+      investors: users.filter((user) => user.role === 'investor').length,
+      disabled: users.filter((user) => !user.is_active).length,
+    }
+  }, [users])
+
+  if (loading && !overview) return <LoadingState label="Loading admin control plane..." />
 
   return (
-    <div className="animate-fade-in">
-      <SectionTitle sub="Platform administration — users, stats, and prediction logs">
-        Admin Panel
-      </SectionTitle>
+    <div className="space-y-6 page-enter">
+      <SectionTitle eyebrow="Admin control" title="Monitor growth, operations, and system health" description="This view consolidates platform usage, user management, and pricing engine telemetry." />
 
-      {/* Tab bar */}
-      <div className="flex gap-1 mb-6 bg-cream rounded-xl p-1 w-fit">
-        {TABS.map(({ id, label, Icon }) => (
-          <button key={id} onClick={() => setTab(id)}
-            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-all ${
-              tab === id ? 'bg-white text-coral shadow-sm' : 'text-muted hover:text-slate'
-            }`}>
-            <Icon size={14} /> {label}
-          </button>
+      {error ? (
+        <EmptyState title="Admin workspace unavailable" description={error} />
+      ) : null}
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {(overview?.kpis || []).map((item) => (
+          <Card key={item.label}>
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">{item.label}</p>
+            <p className="mt-3 text-3xl font-semibold text-slate-950">{item.value}</p>
+            <p className="mt-2 text-sm text-slate-500">{item.helper}</p>
+          </Card>
         ))}
       </div>
 
-      {/* Overview tab */}
-      {tab === 'overview' && (
-        sLoad ? <LoadingState /> : sErr ? <ErrorState message={sErr} /> : stats && (
-          <>
-            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-              <KpiCard label="Total Users"     value={stats.users.total}       icon={Users}     sub={`${stats.users.active} active`} />
-              <KpiCard label="New this week"   value={stats.users.recent_signups_7d} icon={TrendingUp} delay="delay-100" />
-              <KpiCard label="Total Listings"  value={stats.listings.total.toLocaleString()} icon={BarChart3} delay="delay-200" />
-              <KpiCard label="Total Predictions" value={stats.predictions.total.toLocaleString()} icon={Shield} delay="delay-300" />
+      <div className="grid gap-6 xl:grid-cols-[0.95fr,1.05fr]">
+        <Card>
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-900">
+              <Users className="h-5 w-5" />
             </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <Card>
-                <h3 className="font-display text-base font-semibold text-slate mb-3">User Breakdown</h3>
-                {[
-                  ['Total registered', stats.users.total],
-                  ['Active accounts',  stats.users.active],
-                  ['Admin users',      stats.users.admins],
-                  ['New (7 days)',     stats.users.recent_signups_7d],
-                ].map(([k, v]) => (
-                  <div key={k} className="flex justify-between py-2 border-b border-slate-50 last:border-0 text-sm">
-                    <span className="text-muted">{k}</span>
-                    <span className="font-semibold text-slate">{v}</span>
+            <div>
+              <p className="text-sm font-semibold text-slate-900">User mix</p>
+              <p className="mt-1 text-sm text-slate-500">Track the platform balance across roles and account health.</p>
+            </div>
+          </div>
+          <div className="mt-5 grid gap-3 md:grid-cols-2">
+            {[
+              { label: 'Admins', value: userMix.admins, icon: ShieldCheck },
+              { label: 'Hosts', value: userMix.hosts, icon: UserCog },
+              { label: 'Investors', value: userMix.investors, icon: Activity },
+              { label: 'Disabled', value: userMix.disabled, icon: Users },
+            ].map(({ label, value, icon: Icon }) => (
+              <div key={label} className="rounded-2xl border border-slate-200 p-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-50 text-rose-500">
+                    <Icon className="h-4 w-4" />
                   </div>
-                ))}
-              </Card>
+                  <div>
+                    <p className="text-sm text-slate-500">{label}</p>
+                    <p className="text-xl font-semibold text-slate-900">{value}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
 
-              <Card>
-                <h3 className="font-display text-base font-semibold text-slate mb-3">Top Predicted Cities</h3>
-                {stats.predictions.top_cities.map((c, i) => (
-                  <div key={c.city} className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-                    <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-coral/10 text-coral text-xs flex items-center justify-center font-bold">{i+1}</span>
-                      <span className="text-sm text-slate">{c.city}</span>
+        <Card>
+          <p className="text-sm font-semibold text-slate-900">Governance priorities</p>
+          <div className="mt-4 space-y-3">
+            <div className="rounded-2xl border border-slate-200 p-4">
+              <p className="font-semibold text-slate-900">Access control</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Expired sessions now clear local auth state and return the user to sign-in before further privileged calls.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 p-4">
+              <p className="font-semibold text-slate-900">Operator workflow</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Use user actions below to activate, disable, or reassign accounts without opening raw database tools.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 p-4">
+              <p className="font-semibold text-slate-900">Telemetry review</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Keep an eye on recent predictions and system metrics to catch drift and adoption issues early.
+              </p>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1fr,1fr]">
+        <Card>
+          <p className="text-sm font-semibold text-slate-900">System metrics</p>
+          <div className="mt-4 space-y-3">
+            {(overview?.system_metrics || []).map((metric) => (
+              <div key={metric.name} className="flex items-center justify-between rounded-2xl border border-slate-200 px-4 py-3">
+                <div>
+                  <p className="font-semibold text-slate-900">{metric.name}</p>
+                  <p className="text-sm text-slate-500">{metric.value}</p>
+                </div>
+                <Badge tone={metric.status === 'healthy' ? 'success' : 'warning'}>{metric.status}</Badge>
+              </div>
+            ))}
+          </div>
+        </Card>
+        <Card>
+          <p className="text-sm font-semibold text-slate-900">Recent prediction activity</p>
+          <div className="mt-4 space-y-3">
+            {(overview?.recent_predictions || []).map((row) => (
+              <div key={row.id} className="rounded-2xl border border-slate-200 p-4">
+                <p className="font-semibold text-slate-900">{row.city} | {row.zone || 'Core zone'}</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Price {row.predicted_price} | Occupancy {(row.occupancy_rate * 100).toFixed(1)}% | Score {row.competitiveness_score}
+                </p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      <Card>
+        <p className="text-sm font-semibold text-slate-900">User management</p>
+        {userActionError ? (
+          <p className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{userActionError}</p>
+        ) : null}
+        <div className="mt-4 overflow-x-auto">
+          <table className="min-w-full text-left text-sm">
+            <thead className="text-slate-500">
+              <tr>
+                <th className="px-3 py-3 font-medium">User</th>
+                <th className="px-3 py-3 font-medium">Role</th>
+                <th className="px-3 py-3 font-medium">Status</th>
+                <th className="px-3 py-3 font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => {
+                const isSelf = authUser != null && Number(user.id) === Number(authUser.id)
+                const busy = savingUserId === user.id
+                const canChangeRole = !isSelf && user.role !== 'admin'
+                const showSetInvestor = canChangeRole && (user.role === 'host' || user.role === 'user')
+                const showSetHost = canChangeRole && user.role === 'investor'
+                return (
+                <tr key={user.id} className="border-t border-slate-200">
+                  <td className="px-3 py-3">
+                    <p className="font-semibold text-slate-900">{user.full_name || user.username}</p>
+                    <p className="text-slate-500">{user.email}</p>
+                  </td>
+                  <td className="px-3 py-3 capitalize">{user.role}</td>
+                  <td className="px-3 py-3">
+                    <Badge tone={user.is_active ? 'success' : 'danger'}>{user.is_active ? 'active' : 'disabled'}</Badge>
+                  </td>
+                  <td className="px-3 py-3">
+                    {isSelf ? (
+                      <p className="text-sm text-slate-500">Signed-in account — use another admin to change this row.</p>
+                    ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {showSetInvestor ? (
+                        <Button type="button" tone="secondary" onClick={() => promoteToInvestor(user.id)} disabled={busy}>
+                          {busy ? 'Updating...' : 'Set investor'}
+                        </Button>
+                      ) : null}
+                      {showSetHost ? (
+                        <Button type="button" tone="secondary" onClick={() => promoteToHost(user.id)} disabled={busy}>
+                          {busy ? 'Updating...' : 'Set host'}
+                        </Button>
+                      ) : null}
+                      <Button type="button" tone="secondary" onClick={() => toggleUser(user)} disabled={busy}>
+                        {busy ? 'Updating...' : (user.is_active ? 'Disable' : 'Enable')}
+                      </Button>
                     </div>
-                    <span className="text-xs font-mono bg-coral/10 text-coral px-2 py-0.5 rounded-full">{c.count}</span>
-                  </div>
-                ))}
-              </Card>
-            </div>
-          </>
-        )
-      )}
-
-      {/* Users tab */}
-      {tab === 'users' && (
-        uLoad ? <LoadingState /> : uErr ? <ErrorState message={uErr} /> : (
-          <Card>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-base font-semibold text-slate">
-                All Users ({users?.length ?? 0})
-              </h3>
-              <button onClick={rUsers} className="flex items-center gap-1 text-muted hover:text-coral text-sm transition-colors">
-                <RefreshCw size={13} /> Refresh
-              </button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-100">
-                    {['ID','Username','Email','Full Name','Role','Status','Joined','Actions'].map(h => (
-                      <th key={h} className="text-left py-2 px-3 text-xs font-medium text-muted uppercase tracking-wider">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {users?.map(u => (
-                    <tr key={u.id} className="border-b border-slate-50 hover:bg-cream/50 transition-colors">
-                      <td className="py-3 px-3 font-mono text-xs text-muted">{u.id}</td>
-                      <td className="py-3 px-3 font-medium text-slate">{u.username}</td>
-                      <td className="py-3 px-3 text-muted text-xs">{u.email}</td>
-                      <td className="py-3 px-3 text-muted">{u.full_name || '—'}</td>
-                      <td className="py-3 px-3">
-                        <Badge variant={ROLE_COLORS[u.role] || 'default'}>{u.role}</Badge>
-                      </td>
-                      <td className="py-3 px-3">
-                        <Badge variant={u.is_active ? 'green' : 'red'}>{u.is_active ? 'Active' : 'Disabled'}</Badge>
-                      </td>
-                      <td className="py-3 px-3 text-xs text-muted">
-                        {new Date(u.created_at).toLocaleDateString()}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-2">
-                          <button onClick={() => toggleRole(u)}
-                            className="text-xs text-blue-500 hover:text-blue-700 font-medium transition-colors">
-                            {u.role === 'admin' ? '→user' : '→admin'}
-                          </button>
-                          <button onClick={() => toggleActive(u)}
-                            className={`text-xs font-medium transition-colors ${u.is_active ? 'text-amber-500 hover:text-amber-700' : 'text-emerald-500 hover:text-emerald-700'}`}>
-                            {u.is_active ? 'Disable' : 'Enable'}
-                          </button>
-                          <button onClick={() => deleteUser(u.id)}
-                            className="text-muted hover:text-rose-500 transition-colors">
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )
-      )}
-
-      {/* Logs tab */}
-      {tab === 'logs' && (
-        lLoad ? <LoadingState /> : lErr ? <ErrorState message={lErr} /> : (
-          <Card>
-            <h3 className="font-display text-base font-semibold text-slate mb-4">Recent Prediction Logs</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-100">
-                    {['ID','City','Room/Property Type','Bedrooms','Rating','Predicted Price','Time'].map(h => (
-                      <th key={h} className="text-left py-2 px-3 text-xs font-medium text-muted uppercase tracking-wider">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {logs?.map(l => (
-                    <tr key={l.id} className="border-b border-slate-50 hover:bg-cream/50 transition-colors">
-                      <td className="py-3 px-3 font-mono text-xs text-muted">{l.id}</td>
-                      <td className="py-3 px-3 font-medium text-slate">{l.city}</td>
-                      <td className="py-3 px-3 text-muted text-xs">{l.room_type}</td>
-                      <td className="py-3 px-3 text-center">{l.bedrooms}</td>
-                      <td className="py-3 px-3">{l.review_score}</td>
-                      <td className="py-3 px-3 font-mono font-medium text-coral">${l.predicted_price?.toFixed(0)}</td>
-                      <td className="py-3 px-3 text-xs text-muted">
-                        {new Date(l.created_at).toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )
-      )}
+                    )}
+                  </td>
+                </tr>
+              )})}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   )
 }
