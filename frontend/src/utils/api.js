@@ -125,13 +125,13 @@ export async function fetchReferenceData() {
   return data
 }
 
-export async function fetchCities() {
-  const { data } = await api.get('/cities')
+export async function fetchCities(country) {
+  const { data } = await api.get('/cities', { params: country ? { country } : {} })
   return data
 }
 
-export async function fetchZones(city) {
-  const { data } = await api.get('/zones', { params: city ? { city } : {} })
+export async function fetchZones(city, country) {
+  const { data } = await api.get('/zones', { params: { ...(city ? { city } : {}), ...(country ? { country } : {}) } })
   return data
 }
 
@@ -150,18 +150,18 @@ export async function simulatePricing(payload) {
   return data
 }
 
-export async function fetchDashboard(city) {
-  const { data } = await api.get('/analytics/dashboard', { params: city ? { city } : {} })
+export async function fetchDashboard(city, country) {
+  const { data } = await api.get('/analytics/dashboard', { params: { ...(city ? { city } : {}), ...(country ? { country } : {}) } })
   return data
 }
 
-export async function fetchMarketMap(city) {
-  const { data } = await api.get('/analytics/market-map', { params: city ? { city } : {} })
+export async function fetchMarketMap(city, country) {
+  const { data } = await api.get('/analytics/market-map', { params: { ...(city ? { city } : {}), ...(country ? { country } : {}) } })
   return data
 }
 
-export async function fetchZoneComparison(city) {
-  const { data } = await api.get('/analytics/zone-comparison', { params: { city } })
+export async function fetchZoneComparison(city, country) {
+  const { data } = await api.get('/analytics/zone-comparison', { params: { city, ...(country ? { country } : {}) } })
   return data
 }
 

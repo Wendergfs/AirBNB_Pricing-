@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Heart, MapPinned, Search, Sparkles, Star, TrendingUp } from 'lucide-react'
-import { Badge, Button, Card, LoadingState, Select } from '../components/ui'
-import { fetchCities, fetchPropertyTypes } from '../utils/api'
+import { Badge, Button, Card, Input, LoadingState, Select } from '../components/ui'
+import { fetchPropertyTypes } from '../utils/api'
+import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 const featuredCards = [
   { city: 'Barcelona', title: 'Sunlit Loft in Eixample', price: '$248 night', rating: '4.93', theme: 'from-amber-200 via-orange-300 to-rose-300' },
@@ -12,18 +13,20 @@ const featuredCards = [
 
 export default function LandingPage() {
   const [cities, setCities] = useState([])
+  const [countries] = useState(() => getCountryOptions())
   const [propertyTypes, setPropertyTypes] = useState([])
   const [filters, setFilters] = useState({
-    city: 'New York',
+    country: DEFAULT_COUNTRY,
+    city: DEFAULT_CITY,
     propertyType: 'Apartment',
   })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    Promise.all([fetchCities(), fetchPropertyTypes()])
-      .then(([cityRows, typeRows]) => {
-        setCities(cityRows)
+    fetchPropertyTypes()
+      .then((typeRows) => {
         setPropertyTypes(typeRows)
+        setCities(getCityOptions(DEFAULT_COUNTRY))
       })
       .finally(() => setLoading(false))
   }, [])
@@ -70,12 +73,36 @@ export default function LandingPage() {
             </p>
 
             <div className="mt-8 rounded-[32px] bg-white p-4 text-slate-950 shadow-soft">
-              <div className="grid gap-4 md:grid-cols-[1fr,1fr,auto]">
-                <Select label="City" value={filters.city} onChange={(event) => setFilters((current) => ({ ...current, city: event.target.value }))}>
-                  {cities.map((item) => (
+              <div className="grid gap-4 md:grid-cols-[1fr,1fr,1fr,auto]">
+                <Select
+                  label="Country"
+                  value={filters.country}
+                  onChange={(event) => {
+                    const nextCountry = event.target.value
+                    const nextCities = getCityOptions(nextCountry)
+                    setCities(nextCities)
+                    setFilters((current) => ({
+                      ...current,
+                      country: nextCountry,
+                      city: firstCityForCountry(nextCountry) || current.city,
+                    }))
+                  }}
+                >
+                  {countries.map((item) => (
                     <option key={item.value} value={item.value}>{item.label}</option>
                   ))}
                 </Select>
+                <Input
+                  label="City"
+                  list="landing-city-options"
+                  value={filters.city}
+                  onChange={(event) => setFilters((current) => ({ ...current, city: event.target.value }))}
+                />
+                <datalist id="landing-city-options">
+                  {cities.map((item) => (
+                    <option key={item.value} value={item.value} />
+                  ))}
+                </datalist>
                 <Select
                   label="Property type"
                   value={filters.propertyType}

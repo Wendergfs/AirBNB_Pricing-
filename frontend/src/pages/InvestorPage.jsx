@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, BriefcaseBusiness, LineChart, Radar } from 'lucide-react'
-import { Card, EmptyState, KpiCard, LoadingState, SectionTitle, Select, formatCurrency } from '../components/ui'
+import { Card, EmptyState, Input, KpiCard, LoadingState, SectionTitle, Select, formatCurrency } from '../components/ui'
 import MarketMap from '../components/MarketMap'
 import { useAuth } from '../context/useAuth'
-import { fetchDashboard, fetchPredictionHistory, fetchReferenceData, fetchZoneComparison } from '../utils/api'
+import { fetchDashboard, fetchPredictionHistory, fetchZoneComparison } from '../utils/api'
+import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 export default function InvestorPage() {
   const { token, user } = useAuth()
-  const [referenceData, setReferenceData] = useState(null)
-  const [city, setCity] = useState('New York')
+  const [countries] = useState(() => getCountryOptions())
+  const [country, setCountry] = useState(DEFAULT_COUNTRY)
+  const [city, setCity] = useState(DEFAULT_CITY)
+  const [cityOptions, setCityOptions] = useState(() => getCityOptions(DEFAULT_COUNTRY))
   const [dashboard, setDashboard] = useState(null)
   const [history, setHistory] = useState([])
   const [zones, setZones] = useState([])
@@ -18,9 +21,8 @@ export default function InvestorPage() {
 
   useEffect(() => {
     setHistoryLoading(true)
-    Promise.all([fetchReferenceData(), fetchPredictionHistory(token)])
-      .then(([reference, historyRows]) => {
-        setReferenceData(reference)
+    fetchPredictionHistory(token)
+      .then((historyRows) => {
         setHistory(historyRows)
       })
       .catch((err) => {
@@ -32,7 +34,7 @@ export default function InvestorPage() {
   useEffect(() => {
     setLoading(true)
     setError('')
-    Promise.all([fetchDashboard(city), fetchZoneComparison(city)])
+    Promise.all([fetchDashboard(city, country), fetchZoneComparison(city, country)])
       .then(([dashboardPayload, zonesPayload]) => {
         setDashboard(dashboardPayload)
         setZones(zonesPayload)
@@ -41,7 +43,7 @@ export default function InvestorPage() {
         setError(err?.response?.data?.detail || 'Unable to load investor intelligence.')
       })
       .finally(() => setLoading(false))
-  }, [city])
+  }, [city, country])
 
   const investorKpis = useMemo(() => {
     const topZone = zones[0]
@@ -99,11 +101,32 @@ export default function InvestorPage() {
         title="Compare markets like an acquisitions team"
         description="Assess zone-level yield potential, booking strength, and pricing momentum before capital allocation."
         actions={
-          <Select value={city} onChange={(event) => setCity(event.target.value)}>
-            {(referenceData?.markets || []).map((market) => (
-              <option key={market.city} value={market.city}>{market.city}</option>
-            ))}
-          </Select>
+          <div className="grid w-full gap-3 md:w-[520px] md:grid-cols-2">
+            <Select
+              value={country}
+              onChange={(event) => {
+                const nextCountry = event.target.value
+                const nextCity = firstCityForCountry(nextCountry) || city
+                setCountry(nextCountry)
+                setCity(nextCity)
+                setCityOptions(getCityOptions(nextCountry))
+              }}
+            >
+              {countries.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </Select>
+            <Input
+              list="investor-city-options"
+              value={city}
+              onChange={(event) => setCity(event.target.value)}
+            />
+            <datalist id="investor-city-options">
+              {cityOptions.map((item) => (
+                <option key={item.value} value={item.value} />
+              ))}
+            </datalist>
+          </div>
         }
       />
 

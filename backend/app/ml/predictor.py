@@ -177,6 +177,144 @@ MARKET_PROFILES: dict[str, MarketProfile] = {
     ),
 }
 
+COUNTRY_CURRENCY_RATES = {
+    "Australia": ("AUD", 0.66),
+    "Brazil": ("BRL", 0.19),
+    "Canada": ("CAD", 0.74),
+    "China": ("CNY", 0.14),
+    "Egypt": ("EGP", 0.021),
+    "France": ("EUR", 1.08),
+    "Germany": ("EUR", 1.08),
+    "India": ("INR", 0.012),
+    "Italy": ("EUR", 1.08),
+    "Japan": ("JPY", 0.0067),
+    "Mexico": ("MXN", 0.059),
+    "Morocco": ("MAD", 0.1),
+    "Portugal": ("EUR", 1.08),
+    "Saudi Arabia": ("SAR", 0.27),
+    "South Africa": ("ZAR", 0.054),
+    "Spain": ("EUR", 1.08),
+    "Tunisia": ("TND", 0.32),
+    "Turkey": ("TRY", 0.031),
+    "United Arab Emirates": ("AED", 0.27),
+    "United Kingdom": ("GBP", 1.27),
+    "United States": ("USD", 1.0),
+}
+
+COUNTRY_BASE_PRICE_USD = {
+    "Australia": 145.0,
+    "Brazil": 92.0,
+    "Canada": 132.0,
+    "Egypt": 64.0,
+    "France": 168.0,
+    "Germany": 118.0,
+    "India": 58.0,
+    "Italy": 142.0,
+    "Japan": 126.0,
+    "Mexico": 96.0,
+    "Morocco": 72.0,
+    "Portugal": 126.0,
+    "Saudi Arabia": 118.0,
+    "South Africa": 88.0,
+    "Spain": 134.0,
+    "Tunisia": 62.0,
+    "Turkey": 82.0,
+    "United Arab Emirates": 210.0,
+    "United Kingdom": 178.0,
+    "United States": 176.0,
+}
+
+TUNISIA_CITY_PROFILES = {
+    "Tunis": (78.0, 0.61, 0.94, 36.8065, 10.1815),
+    "Ariana": (64.0, 0.59, 0.9, 36.8625, 10.1956),
+    "Ben Arous": (58.0, 0.57, 0.86, 36.7531, 10.2189),
+    "Manouba": (52.0, 0.55, 0.82, 36.8101, 10.0956),
+    "La Marsa": (91.0, 0.66, 1.03, 36.8782, 10.3247),
+    "Sidi Bou Said": (105.0, 0.69, 1.08, 36.8702, 10.3417),
+    "Carthage": (92.0, 0.64, 1.02, 36.8528, 10.3233),
+    "Gammarth": (98.0, 0.67, 1.06, 36.9190, 10.2850),
+    "La Goulette": (70.0, 0.6, 0.92, 36.8181, 10.3050),
+    "Sousse": (74.0, 0.64, 0.98, 35.8256, 10.6084),
+    "Hammam Sousse": (78.0, 0.64, 0.98, 35.8609, 10.6031),
+    "Port El Kantaoui": (94.0, 0.68, 1.05, 35.8928, 10.5942),
+    "Monastir": (68.0, 0.62, 0.94, 35.7643, 10.8113),
+    "Mahdia": (67.0, 0.61, 0.93, 35.5047, 11.0622),
+    "Hammamet": (86.0, 0.67, 1.04, 36.4000, 10.6167),
+    "Nabeul": (66.0, 0.61, 0.93, 36.4513, 10.7350),
+    "Kelibia": (73.0, 0.62, 0.96, 36.8476, 11.0939),
+    "Korba": (61.0, 0.58, 0.88, 36.5786, 10.8589),
+    "Bizerte": (65.0, 0.6, 0.91, 37.2744, 9.8739),
+    "Tabarka": (63.0, 0.58, 0.9, 36.9544, 8.7580),
+    "Djerba Midun": (88.0, 0.66, 1.04, 33.8081, 10.9923),
+    "Houmt Souk": (82.0, 0.65, 1.0, 33.8758, 10.8575),
+    "Ajim": (61.0, 0.57, 0.86, 33.7247, 10.7511),
+    "Zarzis": (66.0, 0.6, 0.92, 33.5039, 11.1122),
+    "Medenine": (50.0, 0.53, 0.78, 33.3549, 10.5055),
+    "Tataouine": (47.0, 0.52, 0.76, 32.9297, 10.4518),
+    "Sfax": (56.0, 0.56, 0.84, 34.7406, 10.7603),
+    "Kairouan": (49.0, 0.53, 0.8, 35.6781, 10.0963),
+    "Gabes": (52.0, 0.54, 0.82, 33.8815, 10.0982),
+    "Gafsa": (48.0, 0.52, 0.78, 34.4250, 8.7842),
+    "Tozeur": (63.0, 0.58, 0.91, 33.9197, 8.1335),
+    "Douz": (58.0, 0.56, 0.88, 33.4663, 9.0203),
+    "Kebili": (50.0, 0.52, 0.78, 33.7044, 8.9690),
+    "Beja": (47.0, 0.52, 0.76, 36.7256, 9.1817),
+    "Jendouba": (46.0, 0.51, 0.75, 36.5011, 8.7802),
+    "Le Kef": (45.0, 0.5, 0.74, 36.1742, 8.7049),
+    "Siliana": (43.0, 0.5, 0.72, 36.0833, 9.3667),
+    "Zaghouan": (49.0, 0.53, 0.8, 36.4029, 10.1429),
+    "Kasserine": (44.0, 0.5, 0.72, 35.1676, 8.8365),
+}
+
+
+def _tunisia_zones(city: str, lat: float, lon: float) -> tuple[ZoneProfile, ...]:
+    coastal = city in {
+        "La Marsa",
+        "Sidi Bou Said",
+        "Carthage",
+        "Gammarth",
+        "La Goulette",
+        "Sousse",
+        "Hammam Sousse",
+        "Port El Kantaoui",
+        "Monastir",
+        "Mahdia",
+        "Hammamet",
+        "Nabeul",
+        "Kelibia",
+        "Korba",
+        "Bizerte",
+        "Tabarka",
+        "Djerba Midun",
+        "Houmt Souk",
+        "Ajim",
+        "Zarzis",
+    }
+    premium_zone = "Waterfront" if coastal else "Central"
+    return (
+        ZoneProfile(premium_zone, 1.14 if coastal else 1.08, lat, lon),
+        ZoneProfile("City Center", 1.0, lat + 0.01, lon + 0.01),
+        ZoneProfile("Residential", 0.88, lat - 0.012, lon - 0.01),
+        ZoneProfile("Suburban", 0.8, lat + 0.018, lon - 0.014),
+    )
+
+
+for _city, (_avg, _occupancy, _demand, _lat, _lon) in TUNISIA_CITY_PROFILES.items():
+    MARKET_PROFILES.setdefault(
+        _city,
+        MarketProfile(
+            city=_city,
+            country="Tunisia",
+            currency="TND",
+            usd_per_local_unit=0.32,
+            avg_price_usd=_avg,
+            default_occupancy_rate=_occupancy,
+            volatility=0.13,
+            demand_index=_demand,
+            zones=_tunisia_zones(_city, _lat, _lon),
+        ),
+    )
+
 
 class MLPredictor:
     def __init__(self) -> None:
@@ -201,20 +339,44 @@ class MLPredictor:
         except Exception as exc:
             logger.warning("Pricing artifact load failed: %s", exc)
 
-    def get_market(self, city: str) -> MarketProfile:
-        market = MARKET_PROFILES.get(city)
+    def get_market(self, city: str, country: str | None = None) -> MarketProfile:
+        normalized_city = (city or "New York").strip()
+        normalized_country = (country or "").strip()
+        market = MARKET_PROFILES.get(normalized_city)
         if market is None:
+            market = next(
+                (item for name, item in MARKET_PROFILES.items() if name.lower() == normalized_city.lower()),
+                None,
+            )
+        if market is None:
+            if not normalized_country:
+                for catalog_market in MARKET_PROFILES.values():
+                    if catalog_market.city.lower() == normalized_city.lower():
+                        normalized_country = catalog_market.country
+                        break
             fallback = MARKET_PROFILES["New York"]
+            country_anchor = next(
+                (item for item in MARKET_PROFILES.values() if normalized_country and item.country.lower() == normalized_country.lower()),
+                fallback,
+            )
+            currency, rate = COUNTRY_CURRENCY_RATES.get(normalized_country, (country_anchor.currency, country_anchor.usd_per_local_unit))
+            avg_price = COUNTRY_BASE_PRICE_USD.get(normalized_country, country_anchor.avg_price_usd * 0.82)
+            anchor_zone = country_anchor.zones[0]
             return MarketProfile(
-                city=city,
-                country=fallback.country,
-                currency=fallback.currency,
-                usd_per_local_unit=fallback.usd_per_local_unit,
-                avg_price_usd=fallback.avg_price_usd * 0.72,
-                default_occupancy_rate=0.65,
+                city=normalized_city,
+                country=normalized_country or country_anchor.country,
+                currency=currency,
+                usd_per_local_unit=rate,
+                avg_price_usd=avg_price,
+                default_occupancy_rate=0.6 if normalized_country == "Tunisia" else 0.64,
                 volatility=0.18,
-                demand_index=1.0,
-                zones=fallback.zones,
+                demand_index=0.9 if normalized_country == "Tunisia" else 0.96,
+                zones=(
+                    ZoneProfile("Central", 1.06, anchor_zone.lat, anchor_zone.lon),
+                    ZoneProfile("Near downtown", 1.0, anchor_zone.lat + 0.012, anchor_zone.lon + 0.012),
+                    ZoneProfile("Residential", 0.9, anchor_zone.lat - 0.014, anchor_zone.lon - 0.011),
+                    ZoneProfile("Suburban", 0.82, anchor_zone.lat + 0.018, anchor_zone.lon - 0.016),
+                ),
             )
         return market
 
@@ -227,7 +389,7 @@ class MLPredictor:
         return 1.0, zone
 
     def _heuristic_prediction(self, request_data: dict) -> tuple[float, dict]:
-        market = self.get_market(request_data["city"])
+        market = self.get_market(request_data["city"], request_data.get("country"))
         zone_multiplier, normalized_zone = self._zone_multiplier(
             market,
             request_data.get("zone") or request_data.get("neighbourhood"),

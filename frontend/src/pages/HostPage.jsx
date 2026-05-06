@@ -18,7 +18,6 @@ import { useAuth } from '../context/useAuth'
 import {
   createProperty,
   deleteProperty,
-  fetchCities,
   fetchDashboard,
   fetchProperties,
   fetchPropertyTypes,
@@ -26,12 +25,13 @@ import {
   fetchZones,
 } from '../utils/api'
 import { getStoredToken } from '../utils/authStorage'
+import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 const emptyProperty = {
   title: '',
   description: '',
-  city: 'New York',
-  country: 'United States',
+  city: DEFAULT_CITY,
+  country: DEFAULT_COUNTRY,
   zone: 'Manhattan',
   property_type: 'Apartment',
   room_type: 'Entire home/apt',
@@ -64,14 +64,15 @@ export default function HostPage() {
   const { token, user, loading: authLoading } = useAuth()
   const resolvedToken = token || getStoredToken()
   const [referenceData, setReferenceData] = useState(null)
-  const [cityOptions, setCityOptions] = useState([])
+  const [countryOptions] = useState(() => getCountryOptions())
   const [propertyTypeOptions, setPropertyTypeOptions] = useState([])
   const [zoneOptions, setZoneOptions] = useState([])
   const [properties, setProperties] = useState([])
   const [dashboard, setDashboard] = useState(null)
   const [selectedPropertyId, setSelectedPropertyId] = useState(null)
   const [filters, setFilters] = useState({
-    city: 'New York',
+    country: 'all',
+    city: DEFAULT_CITY,
     propertyType: 'all',
     guests: 'all',
   })
@@ -79,6 +80,21 @@ export default function HostPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  const formCityOptions = useMemo(() => getCityOptions(form.country), [form.country])
+  const filterCityOptions = useMemo(() => {
+    if (filters.country !== 'all') return getCityOptions(filters.country)
+    const seen = new Set()
+    return [
+      ...(referenceData?.markets || []).map((market) => ({ label: market.city, value: market.city })),
+      ...properties.map((property) => ({ label: property.city, value: property.city })),
+    ].filter((item) => {
+      const key = item.value.toLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  }, [filters.country, properties, referenceData])
 
   const performanceById = useMemo(
     () => Object.fromEntries((dashboard?.property_performance || []).map((item) => [item.property_id, item])),
@@ -93,6 +109,7 @@ export default function HostPage() {
   const filteredProperties = useMemo(() => {
     return properties.filter((property) => {
       if (filters.city !== 'all' && property.city !== filters.city) return false
+      if (filters.country !== 'all' && property.country !== filters.country) return false
       if (filters.propertyType !== 'all' && property.property_type !== filters.propertyType) return false
       if (filters.guests !== 'all' && property.guests < Number(filters.guests)) return false
       return true
@@ -121,16 +138,14 @@ export default function HostPage() {
     setLoading(true)
     setError('')
     try {
-      const [reference, cities, propertyTypes, zones, propertyRows, dashboardPayload] = await Promise.all([
+      const [reference, propertyTypes, zones, propertyRows, dashboardPayload] = await Promise.all([
         fetchReferenceData(),
-        fetchCities(),
         fetchPropertyTypes(),
-        fetchZones(activeCity === 'all' ? undefined : activeCity),
+        fetchZones(activeCity === 'all' ? undefined : activeCity, filters.country === 'all' ? undefined : filters.country),
         fetchProperties(undefined, resolvedToken),
-        fetchDashboard(activeCity === 'all' ? 'New York' : activeCity),
+        fetchDashboard(activeCity === 'all' ? DEFAULT_CITY : activeCity, filters.country === 'all' ? DEFAULT_COUNTRY : filters.country),
       ])
       setReferenceData(reference)
-      setCityOptions(cities)
       setPropertyTypeOptions(propertyTypes)
       setZoneOptions(zones)
       setProperties(propertyRows)
@@ -138,6 +153,7 @@ export default function HostPage() {
       setForm((current) => ({
         ...current,
         city: activeCity === 'all' ? current.city : activeCity,
+        country: filters.country === 'all' ? current.country : filters.country,
         zone: zones[0]?.value || current.zone,
       }))
       if (!selectedPropertyId && propertyRows[0]) {
@@ -158,15 +174,15 @@ export default function HostPage() {
 
   useEffect(() => {
     if (authLoading || !resolvedToken || !user) return
-    fetchZones(form.city).then(setZoneOptions)
-  }, [authLoading, form.city, resolvedToken, user])
+    fetchZones(form.city, form.country).then(setZoneOptions)
+  }, [authLoading, form.city, form.country, resolvedToken, user])
 
   useEffect(() => {
     if (authLoading || !resolvedToken || !user) return
-    fetchDashboard(filters.city === 'all' ? 'New York' : filters.city)
+    fetchDashboard(filters.city === 'all' ? DEFAULT_CITY : filters.city, filters.country === 'all' ? DEFAULT_COUNTRY : filters.country)
       .then(setDashboard)
       .catch(() => {})
-  }, [authLoading, filters.city, resolvedToken, user])
+  }, [authLoading, filters.city, filters.country, resolvedToken, user])
 
   async function handleCreate(event) {
     event.preventDefault()
@@ -244,10 +260,27 @@ export default function HostPage() {
                 <p className="text-sm text-slate-500">Segment your listings before jumping into pricing.</p>
               </div>
             </div>
-            <div className="mt-5 grid gap-4 md:grid-cols-3">
+            <div className="mt-5 grid gap-4 md:grid-cols-4">
+              <Select
+                label="Country"
+                value={filters.country}
+                onChange={(event) => {
+                  const nextCountry = event.target.value
+                  setFilters((current) => ({
+                    ...current,
+                    country: nextCountry,
+                    city: nextCountry === 'all' ? 'all' : firstCityForCountry(nextCountry) || 'all',
+                  }))
+                }}
+              >
+                <option value="all">All countries</option>
+                {countryOptions.map((country) => (
+                  <option key={country.value} value={country.value}>{country.label}</option>
+                ))}
+              </Select>
               <Select label="City" value={filters.city} onChange={(event) => setFilters((current) => ({ ...current, city: event.target.value }))}>
                 <option value="all">All cities</option>
-                {cityOptions.map((city) => (
+                {filterCityOptions.map((city) => (
                   <option key={city.value} value={city.value}>{city.label}</option>
                 ))}
               </Select>
@@ -391,7 +424,27 @@ export default function HostPage() {
               <Input label="Title" value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} className="md:col-span-2" />
               <Textarea label="Description" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className="md:col-span-2" />
               <Select
+                label="Country"
+                value={form.country}
+                onChange={(event) => {
+                  const nextCountry = event.target.value
+                  const nextCity = firstCityForCountry(nextCountry) || form.city
+                  const market = (referenceData?.markets || []).find((item) => item.city === nextCity)
+                  setForm((current) => ({
+                    ...current,
+                    country: nextCountry,
+                    city: nextCity,
+                    zone: market?.zones?.[0]?.value || 'Central',
+                  }))
+                }}
+              >
+                {countryOptions.map((country) => (
+                  <option key={country.value} value={country.value}>{country.label}</option>
+                ))}
+              </Select>
+              <Input
                 label="City"
+                list="host-city-options"
                 value={form.city}
                 onChange={(event) => {
                   const nextCity = event.target.value
@@ -403,11 +456,12 @@ export default function HostPage() {
                     zone: market?.zones?.[0]?.value || current.zone,
                   }))
                 }}
-              >
-                {cityOptions.map((city) => (
-                  <option key={city.value} value={city.value}>{city.label}</option>
+              />
+              <datalist id="host-city-options">
+                {formCityOptions.map((city) => (
+                  <option key={city.value} value={city.value} />
                 ))}
-              </Select>
+              </datalist>
               <Select label="Zone" value={form.zone} onChange={(event) => setForm((current) => ({ ...current, zone: event.target.value }))}>
                 {zoneOptions.map((zone) => (
                   <option key={zone.value} value={zone.value}>{zone.label}</option>

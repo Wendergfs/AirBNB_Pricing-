@@ -82,17 +82,21 @@ def reference_data():
 
 
 @router.get("/cities", response_model=list[ReferenceOption])
-def list_cities():
+def list_cities(country: str | None = Query(default=None)):
     return [
         {"label": market["city"], "value": market["city"]}
         for market in predictor.reference_data()["markets"]
+        if country is None or market["country"].lower() == country.lower()
     ]
 
 
 @router.get("/zones", response_model=list[ReferenceOption])
-def list_zones(city: str | None = Query(default=None)):
+def list_zones(city: str | None = Query(default=None), country: str | None = Query(default=None)):
     reference = predictor.reference_data()["markets"]
     if city:
+        market_profile = predictor.get_market(city, country)
+        if not any(market["city"].lower() == city.lower() for market in reference):
+            return [{"label": zone.name, "value": zone.name} for zone in market_profile.zones]
         for market in reference:
             if market["city"].lower() == city.lower():
                 return market["zones"]

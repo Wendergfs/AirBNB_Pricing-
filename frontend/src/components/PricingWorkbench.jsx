@@ -13,10 +13,11 @@ import {
 } from 'recharts'
 import { Badge, Button, Card, Input, Select, formatCurrency } from './ui'
 import { predictPrice, simulatePricing } from '../utils/api'
+import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 const baseForm = {
-  city: 'New York',
-  country: 'United States',
+  city: DEFAULT_CITY,
+  country: DEFAULT_COUNTRY,
   zone: 'Manhattan',
   property_type: 'Apartment',
   room_type: 'Entire home/apt',
@@ -40,6 +41,8 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
     () => Object.fromEntries((referenceData?.markets || []).map((market) => [market.city, market])),
     [referenceData]
   )
+  const countryOptions = useMemo(() => getCountryOptions(), [])
+  const cityOptions = useMemo(() => getCityOptions(form.country), [form.country])
 
   const seeded = useMemo(() => {
     if (!propertySeed) return baseForm
@@ -71,8 +74,13 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
   const [simulation, setSimulation] = useState(null)
   const [loading, setLoading] = useState(false)
 
-  const activeMarket = marketLookup[form.city] || referenceData?.markets?.[0]
-  const zoneOptions = activeMarket?.zones || []
+  const activeMarket = marketLookup[form.city]
+  const zoneOptions = activeMarket?.zones || [
+    { label: 'Central', value: 'Central' },
+    { label: 'Near downtown', value: 'Near downtown' },
+    { label: 'Residential', value: 'Residential' },
+    { label: 'Suburban', value: 'Suburban' },
+  ]
 
   async function handlePredict(event) {
     event.preventDefault()
@@ -121,20 +129,45 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
         </div>
 
         <form className="mt-6 grid gap-4 md:grid-cols-2" onSubmit={handlePredict}>
-          <Select label="Market" value={form.city} onChange={(event) => {
-            const nextCity = event.target.value
-            const nextMarket = marketLookup[nextCity]
-            setForm((current) => ({
-              ...current,
-              city: nextCity,
-              country: nextMarket?.country || current.country,
-              zone: nextMarket?.zones?.[0]?.value || current.zone,
-            }))
-          }}>
-            {(referenceData?.markets || []).map((market) => (
-              <option key={market.city} value={market.city}>{market.city}</option>
+          <Select
+            label="Country"
+            value={form.country}
+            onChange={(event) => {
+              const nextCountry = event.target.value
+              const nextCity = firstCityForCountry(nextCountry) || form.city
+              const nextMarket = marketLookup[nextCity]
+              setForm((current) => ({
+                ...current,
+                country: nextCountry,
+                city: nextCity,
+                zone: nextMarket?.zones?.[0]?.value || 'Central',
+              }))
+            }}
+          >
+            {countryOptions.map((country) => (
+              <option key={country.value} value={country.value}>{country.label}</option>
             ))}
           </Select>
+          <Input
+            label="City"
+            list="pricing-city-options"
+            value={form.city}
+            onChange={(event) => {
+              const nextCity = event.target.value
+              const nextMarket = marketLookup[nextCity]
+              setForm((current) => ({
+                ...current,
+                city: nextCity,
+                country: nextMarket?.country || current.country,
+                zone: nextMarket?.zones?.[0]?.value || current.zone,
+              }))
+            }}
+          />
+          <datalist id="pricing-city-options">
+            {cityOptions.map((city) => (
+              <option key={city.value} value={city.value} />
+            ))}
+          </datalist>
           <Select label="Zone" value={form.zone} onChange={(event) => setForm((current) => ({ ...current, zone: event.target.value }))}>
             {zoneOptions.map((zone) => (
               <option key={zone.value} value={zone.value}>{zone.label}</option>

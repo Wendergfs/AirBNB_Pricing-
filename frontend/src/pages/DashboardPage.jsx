@@ -3,39 +3,43 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Too
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import MarketMap from '../components/MarketMap'
-import { Badge, EmptyState, Card, KpiCard, LoadingState, SectionTitle, Select, formatCurrency } from '../components/ui'
-import { fetchDashboard, fetchReferenceData } from '../utils/api'
+import { Badge, EmptyState, Card, Input, KpiCard, LoadingState, SectionTitle, Select, formatCurrency } from '../components/ui'
+import { fetchDashboard } from '../utils/api'
+import { DEFAULT_CITY, DEFAULT_COUNTRY, firstCityForCountry, getCityOptions, getCountryOptions } from '../utils/locations'
 
 export default function DashboardPage() {
   const { token, user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [referenceData, setReferenceData] = useState(null)
-  const [city, setCity] = useState(() => searchParams.get('city') || 'New York')
+  const [countries] = useState(() => getCountryOptions())
+  const [country, setCountry] = useState(() => searchParams.get('country') || DEFAULT_COUNTRY)
+  const [city, setCity] = useState(() => searchParams.get('city') || DEFAULT_CITY)
+  const [cityOptions, setCityOptions] = useState(() => getCityOptions(searchParams.get('country') || DEFAULT_COUNTRY))
   const [dashboard, setDashboard] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    fetchReferenceData().then(setReferenceData).catch(() => {})
-  }, [])
-
-  useEffect(() => {
     const nextCity = searchParams.get('city')
+    const nextCountry = searchParams.get('country')
+    if (nextCountry && nextCountry !== country) {
+      setCountry(nextCountry)
+      setCityOptions(getCityOptions(nextCountry))
+    }
     if (nextCity && nextCity !== city) {
       setCity(nextCity)
     }
-  }, [searchParams, city])
+  }, [searchParams, city, country])
 
   useEffect(() => {
     setLoading(true)
     setError('')
-    fetchDashboard(city)
+    fetchDashboard(city, country)
       .then(setDashboard)
       .catch((err) => {
         setError(err?.response?.data?.detail || 'Unable to load the executive dashboard.')
       })
       .finally(() => setLoading(false))
-  }, [city, token])
+  }, [city, country, token])
 
   if (loading && !dashboard) return <LoadingState />
 
@@ -46,18 +50,37 @@ export default function DashboardPage() {
         title={`Welcome back, ${user?.full_name || user?.username}`}
         description="Monitor market performance, pricing conditions, and demand movement from a single decision surface."
         actions={
-          <Select
-            value={city}
-            onChange={(event) => {
-              const nextCity = event.target.value
-              setCity(nextCity)
-              setSearchParams({ city: nextCity })
-            }}
-          >
-            {(referenceData?.markets || []).map((market) => (
-              <option key={market.city} value={market.city}>{market.city}</option>
-            ))}
-          </Select>
+          <div className="grid w-full gap-3 md:w-[520px] md:grid-cols-2">
+            <Select
+              value={country}
+              onChange={(event) => {
+                const nextCountry = event.target.value
+                const nextCity = firstCityForCountry(nextCountry) || city
+                setCountry(nextCountry)
+                setCity(nextCity)
+                setCityOptions(getCityOptions(nextCountry))
+                setSearchParams({ country: nextCountry, city: nextCity })
+              }}
+            >
+              {countries.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </Select>
+            <Input
+              list="dashboard-city-options"
+              value={city}
+              onChange={(event) => {
+                const nextCity = event.target.value
+                setCity(nextCity)
+                setSearchParams({ country, city: nextCity })
+              }}
+            />
+            <datalist id="dashboard-city-options">
+              {cityOptions.map((item) => (
+                <option key={item.value} value={item.value} />
+              ))}
+            </datalist>
+          </div>
         }
       />
 

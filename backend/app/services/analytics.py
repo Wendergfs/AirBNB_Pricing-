@@ -60,8 +60,8 @@ def _trend_series(avg_price: float, occupancy: float) -> list[dict]:
     return series
 
 
-def market_map(city: str | None = None) -> list[dict]:
-    selected_markets = [predictor.get_market(city)] if city else list(MARKET_PROFILES.values())
+def market_map(city: str | None = None, country: str | None = None) -> list[dict]:
+    selected_markets = [predictor.get_market(city, country)] if city else list(MARKET_PROFILES.values())
     points = []
     for market in selected_markets:
         for zone in market.zones:
@@ -86,8 +86,8 @@ def market_map(city: str | None = None) -> list[dict]:
     return points
 
 
-def zone_comparison(city: str) -> list[dict]:
-    market = predictor.get_market(city)
+def zone_comparison(city: str, country: str | None = None) -> list[dict]:
+    market = predictor.get_market(city, country)
     insights = []
     for zone in market.zones:
         rng = random.Random(_seed(f"zone-{city}-{zone.name}"))
@@ -151,8 +151,8 @@ def _host_property_performance(db: Session, user: UserDB) -> list[dict]:
     return results
 
 
-def dashboard(db: Session, user: UserDB | None, city: str | None = None) -> dict:
-    market = predictor.get_market(city or "New York")
+def dashboard(db: Session, user: UserDB | None, city: str | None = None, country: str | None = None) -> dict:
+    market = predictor.get_market(city or "New York", country)
     role = user.role if user else "guest"
     notifications = []
     if user:
@@ -225,7 +225,7 @@ def dashboard(db: Session, user: UserDB | None, city: str | None = None) -> dict
     property_performance = (
         _host_property_performance(db, user) if user and user.role in {UserRole.user, UserRole.host} else []
     )
-    investment_opportunities = zone_comparison(market.city)[:3] if user and user.role in {UserRole.investor, UserRole.admin} else []
+    investment_opportunities = zone_comparison(market.city, market.country)[:3] if user and user.role in {UserRole.investor, UserRole.admin} else []
 
     return {
         "role": role,
@@ -233,8 +233,8 @@ def dashboard(db: Session, user: UserDB | None, city: str | None = None) -> dict
         "kpis": kpis,
         "price_distribution": _price_distribution(market.avg_price_usd),
         "trend_series": _trend_series(market.avg_price_usd, market.default_occupancy_rate),
-        "market_map": market_map(city=market.city),
-        "zone_comparison": zone_comparison(market.city),
+        "market_map": market_map(city=market.city, country=market.country),
+        "zone_comparison": zone_comparison(market.city, market.country),
         "notifications": notifications,
         "top_recommendations": top_recommendations,
         "property_performance": property_performance,

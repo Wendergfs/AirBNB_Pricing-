@@ -14,20 +14,21 @@ router = APIRouter(prefix="/analytics", tags=["Analytics"])
 @router.get("/dashboard", response_model=DashboardResponse)
 def dashboard(
     city: str | None = None,
+    country: str | None = None,
     db: Session = Depends(get_db),
     current_user: UserDB | None = Depends(get_current_user_optional),
 ):
-    return analytics.dashboard(db, current_user, city)
+    return analytics.dashboard(db, current_user, city, country)
 
 
 @router.get("/market-map")
-def market_map(city: str | None = None):
-    return analytics.market_map(city)
+def market_map(city: str | None = None, country: str | None = None):
+    return analytics.market_map(city, country)
 
 
 @router.get("/zone-comparison")
-def zone_comparison(city: str):
-    return analytics.zone_comparison(city)
+def zone_comparison(city: str, country: str | None = None):
+    return analytics.zone_comparison(city, country)
 
 
 @router.get("/history", response_model=list[PredictionHistoryItem])
