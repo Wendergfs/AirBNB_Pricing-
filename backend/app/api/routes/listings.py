@@ -1,66 +1,73 @@
-"""
-/api/v1/listings  — Listing CRUD endpoints
-"""
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from typing import List, Optional
 
-from app.core.database import get_db, ListingDB
-from app.models.schemas import ListingCreate, ListingOut
-from app.ml.predictor import predictor
+from app.auth.models import UserDB
+from app.auth.utils import get_current_user, require_roles
+from app.core.database import get_db
+from app.models.domain import NotificationSeverity, UserRole
+from app.models.schemas import PropertyCreate, PropertyOut, PropertyUpdate
+from app.services.notifications import create_notification
+from app.services.properties import create_property, delete_property, get_property, list_properties, update_property
 
-router = APIRouter(prefix="/listings", tags=["Listings"])
-
-
-@router.post("/", response_model=ListingOut, status_code=201)
-def create_listing(payload: ListingCreate, db: Session = Depends(get_db)):
-    """Create a new listing and auto-predict its price."""
-    pred = predictor.predict(payload.model_dump())
-    listing = ListingDB(
-        **payload.model_dump(),
-        predicted_price=pred["predicted_price_usd"],
-    )
-    db.add(listing)
-    db.commit()
-    db.refresh(listing)
-    return listing
+router = APIRouter(prefix="/properties", tags=["Properties"])
 
 
-@router.get("/", response_model=List[ListingOut])
-def get_listings(
-    city: Optional[str] = Query(None),
-    room_type: Optional[str] = Query(None),
-    min_price: Optional[float] = Query(None),
-    max_price: Optional[float] = Query(None),
-    skip: int = 0,
-    limit: int = 50,
+@router.post("", response_model=PropertyOut)
+@router.post("/", response_model=PropertyOut, include_in_schema=False)
+def create_property_route(
+    payload: PropertyCreate,
     db: Session = Depends(get_db),
+    current_user: UserDB = Depends(require_roles(UserRole.user, UserRole.host, UserRole.admin)),
 ):
-    """List all stored listings with optional filters."""
-    q = db.query(ListingDB)
-    if city:
-        q = q.filter(ListingDB.city == city)
-    if room_type:
-        q = q.filter(ListingDB.room_type == room_type)
-    if min_price is not None:
-        q = q.filter(ListingDB.actual_price >= min_price)
-    if max_price is not None:
-        q = q.filter(ListingDB.actual_price <= max_price)
-    return q.offset(skip).limit(limit).all()
+    property_record = create_property(db, current_user, payload)
+    create_notification(
+        db,
+        user_id=current_user.id,
+        title="Property onboarded",
+        message=f"{property_record.title} is now ready for pricing and performance tracking.",
+        severity=NotificationSeverity.info,
+        category="property",
+        payload={"property_id": property_record.id},
+    )
+    return property_record
 
 
-@router.get("/{listing_id}", response_model=ListingOut)
-def get_listing(listing_id: int, db: Session = Depends(get_db)):
-    listing = db.query(ListingDB).filter(ListingDB.id == listing_id).first()
-    if not listing:
-        raise HTTPException(status_code=404, detail="Listing not found")
-    return listing
+@router.get("", response_model=list[PropertyOut])
+@router.get("/", response_model=list[PropertyOut], include_in_schema=False)
+def list_properties_route(
+    city: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(get_current_user),
+):
+    return list_properties(db, current_user, city)
 
 
-@router.delete("/{listing_id}", status_code=204)
-def delete_listing(listing_id: int, db: Session = Depends(get_db)):
-    listing = db.query(ListingDB).filter(ListingDB.id == listing_id).first()
-    if not listing:
-        raise HTTPException(status_code=404, detail="Listing not found")
-    db.delete(listing)
-    db.commit()
+@router.get("/{property_id}", response_model=PropertyOut)
+def get_property_route(
+    property_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(get_current_user),
+):
+    return get_property(db, property_id, current_user)
+
+
+@router.patch("/{property_id}", response_model=PropertyOut)
+def update_property_route(
+    property_id: int,
+    payload: PropertyUpdate,
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(get_current_user),
+):
+    property_record = get_property(db, property_id, current_user)
+    return update_property(db, property_record, payload)
+
+
+@router.delete("/{property_id}")
+def delete_property_route(
+    property_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(get_current_user),
+):
+    property_record = get_property(db, property_id, current_user)
+    delete_property(db, property_record)
+    return {"status": "deleted"}
