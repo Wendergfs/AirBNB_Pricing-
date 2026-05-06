@@ -1,159 +1,96 @@
 import { NavLink, useNavigate } from 'react-router-dom'
-import {
-  LayoutDashboard, Sparkles, BarChart3, MapPin,
-  TrendingUp, Home, DollarSign, MessageCircle,
-  Shield, LogOut, User, ChevronDown,
-} from 'lucide-react'
-import { useAuth } from '../../context/AuthContext'
-import { useState } from 'react'
+import { AreaChart, Bot, Building2, ChevronRight, LayoutDashboard, LogOut, Shield, TrendingUp, UserCircle2 } from 'lucide-react'
+import { useAuth } from '../../context/useAuth'
+import { Badge } from '../ui'
 
-const NAV = [
-  { to: '/',           icon: LayoutDashboard, label: 'Overview' },
-  { to: '/predict',    icon: Sparkles,         label: 'Price Predictor' },
-  { to: '/trends',     icon: TrendingUp,        label: 'Price Trends' },
-  { to: '/price-gap',  icon: BarChart3,          label: 'Price Gap' },
-  { to: '/revenue',    icon: DollarSign,         label: 'Revenue' },
-  { to: '/geographic', icon: MapPin,             label: 'Geographic' },
-  { to: '/listings',   icon: Home,               label: 'Listings' },
+const baseNav = [
+  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+  { to: '/host', label: 'Host Studio', icon: Building2, roles: ['host', 'admin'] },
+  { to: '/investor', label: 'Investor Lab', icon: TrendingUp, roles: ['investor', 'admin'] },
+  { to: '/assistant', label: 'AI Assistant', icon: Bot },
+  { to: '/profile', label: 'Profile', icon: UserCircle2 },
 ]
 
 export default function Sidebar() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const [userMenuOpen, setUserMenuOpen] = useState(false)
-
-  function handleLogout() {
-    logout()
-    navigate('/auth')
-  }
+  const navigation = baseNav.filter((item) => !item.roles || item.roles.includes(user?.role))
 
   return (
-    <aside className="fixed inset-y-0 left-0 w-64 bg-white border-r border-slate-100 flex flex-col z-30">
-      <div className="px-5 py-5 border-b border-slate-100">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-coral flex items-center justify-center shadow-glow animate-pulse-glow flex-shrink-0">
-            <Home size={17} className="text-white" />
-          </div>
-          <div>
-            <p className="font-display font-bold text-slate text-sm leading-tight">Smart Pricing</p>
-            <p className="text-xs text-muted">Airbnb AI Platform</p>
-          </div>
+    <aside className="sticky top-[88px] hidden h-[calc(100vh-88px)] w-72 shrink-0 flex-col overflow-y-auto border-r border-slate-200/80 bg-transparent px-5 py-6 lg:flex">
+      <button className="text-left" onClick={() => navigate('/dashboard')}>
+        <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10">
+          <AreaChart className="h-6 w-6 text-rose-500" />
+        </div>
+        <p className="mt-5 text-xs font-semibold uppercase tracking-[0.4em] text-rose-500">Navigate</p>
+        <h1 className="mt-2 font-display text-3xl leading-none text-slate-950">Pricing, maps, and portfolio control.</h1>
+      </button>
+
+      <div className="mt-8 rounded-[28px] border border-slate-200 bg-white p-4 shadow-soft">
+        <p className="text-xs uppercase tracking-[0.3em] text-slate-400">Workspace</p>
+        <p className="mt-3 text-lg font-semibold text-slate-950">{user?.full_name || user?.username}</p>
+        <div className="mt-3 flex items-center gap-2">
+          <Badge tone="accent">{user?.role || 'guest'}</Badge>
+          <span className="truncate text-xs text-slate-500">{user?.email}</span>
         </div>
       </div>
 
-      <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto">
-        {NAV.map(({ to, icon: Icon, label }) => (
-          <NavLink key={to} to={to} end={to === '/'}
+      <nav className="mt-8 flex-1 space-y-2">
+        {navigation.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
             className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-                isActive ? 'bg-coral/10 text-coral' : 'text-muted hover:bg-cream hover:text-slate'
+              `group flex items-center gap-3 rounded-2xl px-4 py-3 text-sm transition ${
+                isActive ? 'bg-slate-900 text-white shadow-lg shadow-slate-900/10' : 'text-slate-600 hover:bg-white hover:text-slate-950'
               }`
-            }>
-            {({ isActive }) => (
-              <>
-                <Icon size={16} className={isActive ? 'text-coral' : 'text-muted'} strokeWidth={isActive ? 2.2 : 1.8} />
-                {label}
-                {isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full bg-coral" />}
-              </>
-            )}
+            }
+          >
+            <Icon className="h-4 w-4" />
+            <span>{label}</span>
+            <ChevronRight className="ml-auto h-4 w-4 opacity-50 transition group-hover:translate-x-0.5" />
           </NavLink>
         ))}
-
-        <div className="my-2 border-t border-slate-100" />
-
-        <NavLink to="/tunisia"
-          className={({ isActive }) =>
-            `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-              isActive ? 'bg-coral/10 text-coral' : 'text-muted hover:bg-cream hover:text-slate'
-            }`
-          }>
-          {({ isActive }) => (
-            <>
-              <span className="text-sm leading-none">🇹🇳</span>
-              Tunisia Market
-              {isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full bg-coral" />}
-            </>
-          )}
-        </NavLink>
-
-        <NavLink to="/chat"
-          className={({ isActive }) =>
-            `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-              isActive ? 'bg-coral/10 text-coral' : 'text-muted hover:bg-cream hover:text-slate'
-            }`
-          }>
-          {({ isActive }) => (
-            <>
-              <MessageCircle size={16} className={isActive ? 'text-coral' : 'text-muted'} strokeWidth={isActive ? 2.2 : 1.8} />
-              AI Assistant
-              <span className="ml-auto text-xs bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-medium">RAG</span>
-            </>
-          )}
-        </NavLink>
-
         {user?.role === 'admin' && (
-          <>
-            <div className="my-2 border-t border-slate-100" />
-            <NavLink to="/admin"
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-                  isActive ? 'bg-coral/10 text-coral' : 'text-muted hover:bg-cream hover:text-slate'
-                }`
-              }>
-              {({ isActive }) => (
-                <>
-                  <Shield size={16} className={isActive ? 'text-coral' : 'text-muted'} strokeWidth={isActive ? 2.2 : 1.8} />
-                  Admin Panel
-                  {isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full bg-coral" />}
-                </>
-              )}
-            </NavLink>
-          </>
+          <NavLink
+            to="/admin"
+            className={({ isActive }) =>
+              `group flex items-center gap-3 rounded-2xl px-4 py-3 text-sm transition ${
+                isActive ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/20' : 'text-slate-600 hover:bg-white hover:text-slate-950'
+              }`
+            }
+          >
+            <Shield className="h-4 w-4" />
+            <span>Admin Control</span>
+            <ChevronRight className="ml-auto h-4 w-4 opacity-50 transition group-hover:translate-x-0.5" />
+          </NavLink>
         )}
       </nav>
 
-      <div className="border-t border-slate-100 p-3">
-        {user ? (
-          <div className="relative">
-            <button onClick={() => setUserMenuOpen(o => !o)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-cream transition-colors text-left">
-              <div className="w-8 h-8 rounded-full bg-coral/15 flex items-center justify-center flex-shrink-0">
-                <span className="text-coral text-xs font-bold uppercase">
-                  {user.username?.[0] || user.email?.[0]}
-                </span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-slate truncate">{user.full_name || user.username}</p>
-                <p className="text-xs text-muted capitalize">{user.role}</p>
-              </div>
-              <ChevronDown size={13} className={`text-muted transition-transform ${userMenuOpen ? 'rotate-180' : ''}`} />
-            </button>
-            {userMenuOpen && (
-              <div className="absolute bottom-full left-0 right-0 mb-1 bg-white border border-slate-100 rounded-xl shadow-hover overflow-hidden">
-                <div className="px-3 py-2 border-b border-slate-100">
-                  <p className="text-xs text-muted">{user.email}</p>
-                </div>
-                <button onClick={() => { setUserMenuOpen(false); navigate("/profile") }}
-                  className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-slate hover:bg-cream transition-colors">
-                  <User size={14} /> My Profile
-                </button>
-                <button onClick={handleLogout}
-                  className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-rose-600 hover:bg-rose-50 transition-colors">
-                  <LogOut size={14} /> Sign out
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <button onClick={() => navigate('/auth')}
-            className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-muted hover:text-coral transition-colors rounded-xl hover:bg-cream">
-            <User size={14} /> Sign in
+      <div className="rounded-[28px] border border-slate-200 bg-white p-4 shadow-soft">
+        <p className="text-xs uppercase tracking-[0.3em] text-slate-400">Quick access</p>
+        <div className="mt-3 space-y-2 text-sm text-slate-600">
+          <button className="flex w-full items-center justify-between rounded-2xl px-3 py-2 transition hover:bg-slate-50" onClick={() => navigate('/profile')}>
+            <span>Open profile</span>
+            <UserCircle2 className="h-4 w-4" />
           </button>
-        )}
-        <p className="text-xs text-muted px-3 mt-2">
-          Inside Airbnb · <span className="text-coral">🇹🇳 Tunisia</span>
-        </p>
+          <button className="flex w-full items-center justify-between rounded-2xl px-3 py-2 transition hover:bg-slate-50" onClick={() => navigate('/assistant')}>
+            <span>Ask assistant</span>
+            <Bot className="h-4 w-4" />
+          </button>
+        </div>
       </div>
+
+      <button
+        onClick={() => {
+          logout()
+          navigate('/')
+        }}
+        className="mt-6 flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 transition hover:border-slate-300 hover:text-slate-950"
+      >
+        <LogOut className="h-4 w-4" />
+        Sign out
+      </button>
     </aside>
   )
 }

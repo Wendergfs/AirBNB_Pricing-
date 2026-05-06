@@ -1,85 +1,67 @@
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
-import { AuthProvider, useAuth } from './context/AuthContext'
-import Sidebar        from './components/layout/Sidebar'
-import OverviewPage   from './pages/OverviewPage'
-import PredictorPage  from './pages/PredictorPage'
-import TrendsPage     from './pages/TrendsPage'
-import PriceGapPage   from './pages/PriceGapPage'
-import RevenuePage    from './pages/RevenuePage'
-import GeographicPage from './pages/GeographicPage'
-import ListingsPage   from './pages/ListingsPage'
-import TunisiaPage    from './pages/TunisiaPage'
-import ChatbotPage    from './pages/ChatbotPage'
-import AdminPage      from './pages/AdminPage'
-import ProfilePage    from './pages/ProfilePage'
-import AuthPage       from './pages/AuthPage'
-import './styles/index.css'
+import { Suspense, lazy } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { AuthProvider } from './context/AuthContext'
+import { useAuth } from './context/useAuth'
+import Sidebar from './components/layout/Sidebar'
+import WorkspaceHeader from './components/layout/WorkspaceHeader'
+import { LoadingState } from './components/ui'
+
+const LandingPage = lazy(() => import('./pages/LandingPage'))
+const AuthPage = lazy(() => import('./pages/AuthPage'))
+const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+const HostPage = lazy(() => import('./pages/HostPage'))
+const InvestorPage = lazy(() => import('./pages/InvestorPage'))
+const AssistantPage = lazy(() => import('./pages/AssistantPage'))
+const AdminPage = lazy(() => import('./pages/AdminPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 
 function RequireAuth({ children }) {
   const { user, loading } = useAuth()
   const location = useLocation()
-  if (loading) return (
-    <div className="min-h-screen bg-cream flex items-center justify-center">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-coral animate-pulse" />
-        <p className="text-sm text-muted">Loading…</p>
-      </div>
-    </div>
-  )
-  if (!user) return <Navigate to="/auth" state={{ from: location }} replace />
+  if (loading) return <LoadingState />
+  if (!user) return <Navigate to="/auth" replace state={{ from: location }} />
   return children
 }
 
-function RequireAdmin({ children }) {
+function RequireRole({ roles, children }) {
   const { user } = useAuth()
-  if (user?.role !== 'admin') return <Navigate to="/" replace />
+  if (!roles.includes(user?.role)) return <Navigate to="/dashboard" replace />
   return children
 }
 
 function Shell({ children }) {
   return (
-    <div className="flex min-h-screen bg-cream">
-      <Sidebar />
-      <main className="ml-64 flex-1 p-8">
-        <div className="max-w-6xl">{children}</div>
-      </main>
+    <div className="min-h-screen">
+      <WorkspaceHeader />
+      <div className="mx-auto flex max-w-[1600px]">
+        <Sidebar />
+        <main className="min-w-0 flex-1 px-5 py-6 md:px-8 lg:px-10">{children}</main>
+      </div>
     </div>
   )
 }
 
-function Wrap({ children }) {
-  return <RequireAuth><Shell>{children}</Shell></RequireAuth>
-}
-
 function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/auth"       element={<AuthPage />} />
-      <Route path="/"           element={<Wrap><OverviewPage /></Wrap>} />
-      <Route path="/predict"    element={<Wrap><PredictorPage /></Wrap>} />
-      <Route path="/trends"     element={<Wrap><TrendsPage /></Wrap>} />
-      <Route path="/price-gap"  element={<Wrap><PriceGapPage /></Wrap>} />
-      <Route path="/revenue"    element={<Wrap><RevenuePage /></Wrap>} />
-      <Route path="/geographic" element={<Wrap><GeographicPage /></Wrap>} />
-      <Route path="/listings"   element={<Wrap><ListingsPage /></Wrap>} />
-      <Route path="/tunisia"    element={<Wrap><TunisiaPage /></Wrap>} />
-      <Route path="/chat"       element={<Wrap><ChatbotPage /></Wrap>} />
-      <Route path="/profile"    element={<Wrap><ProfilePage /></Wrap>} />
-      <Route path="/admin"      element={
-        <RequireAuth>
-          <RequireAdmin>
-            <Shell><AdminPage /></Shell>
-          </RequireAdmin>
-        </RequireAuth>
-      } />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<LoadingState />}>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/auth" element={<AuthPage />} />
+        <Route path="/dashboard" element={<RequireAuth><Shell><DashboardPage /></Shell></RequireAuth>} />
+        <Route path="/host" element={<RequireAuth><RequireRole roles={['host', 'admin']}><Shell><HostPage /></Shell></RequireRole></RequireAuth>} />
+        <Route path="/investor" element={<RequireAuth><RequireRole roles={['investor', 'admin']}><Shell><InvestorPage /></Shell></RequireRole></RequireAuth>} />
+        <Route path="/assistant" element={<RequireAuth><Shell><AssistantPage /></Shell></RequireAuth>} />
+        <Route path="/profile" element={<RequireAuth><Shell><ProfilePage /></Shell></RequireAuth>} />
+        <Route path="/admin" element={<RequireAuth><RequireRole roles={['admin']}><Shell><AdminPage /></Shell></RequireRole></RequireAuth>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   )
 }
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AuthProvider>
         <AppRoutes />
       </AuthProvider>

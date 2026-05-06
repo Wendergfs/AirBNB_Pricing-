@@ -1,159 +1,131 @@
 import { clsx } from 'clsx'
-import { Loader2, TrendingUp, TrendingDown, Minus } from 'lucide-react'
+import { Loader2, TrendingDown, TrendingUp } from 'lucide-react'
 
-/* ── Card ─────────────────────────────────────────────────────────────────── */
-export function Card({ children, className = '', ...props }) {
+export function Card({ children, className = '' }) {
   return (
-    <div
-      className={clsx(
-        'bg-white rounded-xl2 border border-slate-100 shadow-card p-5',
-        className
-      )}
-      {...props}
-    >
+    <div className={clsx('rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-soft', className)}>
       {children}
     </div>
   )
 }
 
-/* ── Section heading ──────────────────────────────────────────────────────── */
-export function SectionTitle({ children, sub }) {
+export function Badge({ children, tone = 'neutral' }) {
+  const tones = {
+    neutral: 'bg-slate-100 text-slate-700',
+    accent: 'bg-rose-50 text-rose-600',
+    success: 'bg-emerald-50 text-emerald-700',
+    warning: 'bg-amber-50 text-amber-700',
+    danger: 'bg-rose-100 text-rose-700',
+  }
+  return <span className={clsx('inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', tones[tone])}>{children}</span>
+}
+
+export function SectionTitle({ eyebrow, title, description, actions }) {
   return (
-    <div className="mb-5">
-      <h2 className="font-display text-2xl font-semibold text-slate">{children}</h2>
-      {sub && <p className="text-sm text-muted mt-0.5">{sub}</p>}
+    <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <div>
+        {eyebrow && <p className="text-xs font-semibold uppercase tracking-[0.3em] text-rose-500">{eyebrow}</p>}
+        <h2 className="mt-2 font-display text-3xl text-slate-950">{title}</h2>
+        {description && <p className="mt-2 max-w-2xl text-sm text-slate-600">{description}</p>}
+      </div>
+      {actions}
     </div>
   )
 }
 
-/* ── KPI Card ─────────────────────────────────────────────────────────────── */
-export function KpiCard({ label, value, sub, trend, icon: Icon, delay = '' }) {
-  const TrendIcon =
-    trend > 0 ? TrendingUp : trend < 0 ? TrendingDown : Minus
-  const trendColor =
-    trend > 0 ? 'text-emerald-500' : trend < 0 ? 'text-rose-500' : 'text-muted'
-
+export function KpiCard({ item }) {
+  const positive = item.trend === 'up'
+  const TrendIcon = positive ? TrendingUp : TrendingDown
   return (
-    <Card className={clsx('animate-fade-up', delay)}>
-      <div className="flex items-start justify-between">
+    <Card className="surface-grid">
+      <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-muted uppercase tracking-wider mb-1">
-            {label}
-          </p>
-          <p className="font-display text-3xl font-bold text-slate">{value}</p>
-          {sub && <p className="text-xs text-muted mt-1">{sub}</p>}
+          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-slate-500">{item.label}</p>
+          <p className="mt-3 text-3xl font-semibold text-slate-950">{item.format === 'percent' ? `${item.value}%` : item.value}</p>
+          <p className="mt-2 text-sm text-slate-500">{item.helper}</p>
         </div>
-        {Icon && (
-          <div className="w-10 h-10 rounded-xl bg-coral/10 flex items-center justify-center flex-shrink-0">
-            <Icon size={18} className="text-coral" />
-          </div>
-        )}
+        <Badge tone={positive ? 'success' : 'warning'}>
+          <TrendIcon className="mr-1 inline h-3.5 w-3.5" />
+          {Math.abs(item.delta)}%
+        </Badge>
       </div>
-      {trend !== undefined && (
-        <div className={clsx('flex items-center gap-1 mt-3 text-xs font-medium', trendColor)}>
-          <TrendIcon size={13} />
-          <span>{Math.abs(trend)}% vs last month</span>
-        </div>
-      )}
     </Card>
   )
 }
 
-/* ── Spinner ──────────────────────────────────────────────────────────────── */
-export function Spinner({ size = 24, className = '' }) {
+export function LoadingState({ label = 'Loading workspace...' }) {
   return (
-    <Loader2
-      size={size}
-      className={clsx('animate-spin text-coral', className)}
-    />
-  )
-}
-
-/* ── Loading overlay ─────────────────────────────────────────────────────── */
-export function LoadingState({ text = 'Loading…' }) {
-  return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16 text-muted">
-      <Spinner size={32} />
-      <p className="text-sm">{text}</p>
+    <div className="flex min-h-[240px] flex-col items-center justify-center gap-3">
+      <Loader2 className="h-7 w-7 animate-spin text-rose-500" />
+      <p className="text-sm text-slate-500">{label}</p>
     </div>
   )
 }
 
-/* ── Error box ────────────────────────────────────────────────────────────── */
-export function ErrorState({ message }) {
+export function EmptyState({ title, description, action }) {
   return (
-    <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-rose-700 text-sm">
-      ⚠️ {message}
-    </div>
+    <Card className="border-dashed">
+      <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
+      <p className="mt-2 text-sm text-slate-500">{description}</p>
+      {action && <div className="mt-4">{action}</div>}
+    </Card>
   )
 }
 
-/* ── Badge ────────────────────────────────────────────────────────────────── */
-export function Badge({ children, variant = 'default' }) {
-  const styles = {
-    default: 'bg-slate/10 text-slate',
-    coral:   'bg-coral/10 text-coral',
-    green:   'bg-emerald-100 text-emerald-700',
-    red:     'bg-rose-100 text-rose-700',
-    amber:   'bg-amber-100 text-amber-700',
+export function Input({ label, className = '', ...props }) {
+  return (
+    <label className={clsx('flex flex-col gap-2 text-sm text-slate-600', className)}>
+      {label && <span className="font-medium text-slate-700">{label}</span>}
+      <input
+        {...props}
+        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-400 focus:ring-4 focus:ring-rose-500/10"
+      />
+    </label>
+  )
+}
+
+export function Select({ label, children, className = '', ...props }) {
+  return (
+    <label className={clsx('flex flex-col gap-2 text-sm text-slate-600', className)}>
+      {label && <span className="font-medium text-slate-700">{label}</span>}
+      <select
+        {...props}
+        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-400 focus:ring-4 focus:ring-rose-500/10"
+      >
+        {children}
+      </select>
+    </label>
+  )
+}
+
+export function Textarea({ label, className = '', ...props }) {
+  return (
+    <label className={clsx('flex flex-col gap-2 text-sm text-slate-600', className)}>
+      {label && <span className="font-medium text-slate-700">{label}</span>}
+      <textarea
+        {...props}
+        className="min-h-[120px] rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-400 focus:ring-4 focus:ring-rose-500/10"
+      />
+    </label>
+  )
+}
+
+export function Button({ children, tone = 'primary', className = '', ...props }) {
+  const tones = {
+    primary: 'bg-slate-950 text-white hover:bg-slate-800',
+    secondary: 'bg-white text-slate-900 border border-slate-200 hover:border-slate-300 hover:bg-slate-50',
+    accent: 'bg-rose-500 text-white hover:bg-rose-400',
   }
   return (
-    <span
-      className={clsx(
-        'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium',
-        styles[variant]
-      )}
+    <button
+      {...props}
+      className={clsx('rounded-2xl px-4 py-3 text-sm font-semibold transition', tones[tone], className)}
     >
       {children}
-    </span>
+    </button>
   )
 }
 
-/* ── Select ───────────────────────────────────────────────────────────────── */
-export function Select({ label, value, onChange, options, className = '' }) {
-  return (
-    <div className={clsx('flex flex-col gap-1', className)}>
-      {label && (
-        <label className="text-xs font-medium text-muted uppercase tracking-wide">
-          {label}
-        </label>
-      )}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate bg-white
-                   focus:outline-none focus:ring-2 focus:ring-coral/30 focus:border-coral
-                   transition-colors cursor-pointer"
-      >
-        {options.map((opt) => (
-          <option key={opt.value ?? opt} value={opt.value ?? opt}>
-            {opt.label ?? opt}
-          </option>
-        ))}
-      </select>
-    </div>
-  )
-}
-
-/* ── Range slider ─────────────────────────────────────────────────────────── */
-export function RangeSlider({ label, value, onChange, min, max, step = 0.01, format }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex justify-between text-xs">
-        <span className="font-medium text-muted uppercase tracking-wide">{label}</span>
-        <span className="font-mono font-medium text-coral">
-          {format ? format(value) : value}
-        </span>
-      </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
-        className="w-full accent-coral"
-      />
-    </div>
-  )
+export function formatCurrency(value, currency = 'USD') {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value || 0)
 }
