@@ -1,58 +1,46 @@
-"""
-/api/v1/analytics  — BI Dashboard endpoints
-"""
-from typing import Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.auth.models import UserDB
+from app.auth.utils import get_current_user_optional, require_roles
 from app.core.database import get_db
+from app.models.domain import UserRole
+from app.models.schemas import AdminOverviewResponse, DashboardResponse, PredictionHistoryItem
 from app.services import analytics
-from app.models.schemas import (
-    MarketOverview, CityStats, PriceTrend,
-    NeighbourhoodStat, RevenueProjection, PriceGapItem,
-)
-from typing import List
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
 
-@router.get("/overview", response_model=MarketOverview)
-def market_overview(db: Session = Depends(get_db)):
-    """Global market overview KPIs."""
-    return analytics.get_market_overview(db)
-
-
-@router.get("/city-stats", response_model=List[CityStats])
-def city_stats(db: Session = Depends(get_db)):
-    """Per-city pricing statistics."""
-    return analytics.get_city_stats(db)
-
-
-@router.get("/price-trends", response_model=List[PriceTrend])
-def price_trends(
-    city: Optional[str] = Query(None, description="Filter by city name"),
+@router.get("/dashboard", response_model=DashboardResponse)
+def dashboard(
+    city: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: UserDB | None = Depends(get_current_user_optional),
 ):
-    """Monthly price trends (last 12 months)."""
-    return analytics.get_price_trends(city)
+    return analytics.dashboard(db, current_user, city)
 
 
-@router.get("/neighbourhoods", response_model=List[NeighbourhoodStat])
-def neighbourhood_stats(
-    city: str = Query(..., description="City name"),
+@router.get("/market-map")
+def market_map(city: str | None = None):
+    return analytics.market_map(city)
+
+
+@router.get("/zone-comparison")
+def zone_comparison(city: str):
+    return analytics.zone_comparison(city)
+
+
+@router.get("/history", response_model=list[PredictionHistoryItem])
+def prediction_history(
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(require_roles(UserRole.user, UserRole.host, UserRole.investor, UserRole.admin)),
 ):
-    """Per-neighbourhood pricing stats for geographic heatmap."""
-    return analytics.get_neighbourhood_stats(city)
+    return analytics.prediction_history(db, current_user)
 
 
-@router.get("/revenue-projections", response_model=List[RevenueProjection])
-def revenue_projections(
-    occupancy_rate: float = Query(0.70, ge=0.0, le=1.0),
+@router.get("/admin-overview", response_model=AdminOverviewResponse)
+def admin_overview(
+    db: Session = Depends(get_db),
+    _: UserDB = Depends(require_roles(UserRole.admin)),
 ):
-    """Projected monthly & annual revenue per city."""
-    return analytics.get_revenue_projections(occupancy_rate)
-
-
-@router.get("/price-gap", response_model=List[PriceGapItem])
-def price_gap(db: Session = Depends(get_db)):
-    """Actual vs AI-predicted price gap analysis per city."""
-    return analytics.get_price_gap_analysis(db)
+    return analytics.admin_overview(db)

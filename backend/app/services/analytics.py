@@ -1,193 +1,385 @@
-"""
-Analytics service — generates BI dashboard data.
-Uses DB when populated; otherwise returns rich synthetic demo data.
-"""
+from __future__ import annotations
+
 import random
-import numpy as np
-from typing import List, Optional
-from sqlalchemy.orm import Session
+from datetime import datetime, timezone
+
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
-from app.core.database import ListingDB
-from app.models.schemas import (
-    CityStats, PriceTrend, NeighbourhoodStat,
-    RevenueProjection, PriceGapItem, MarketOverview,
-)
-
-CITIES = [
-    "New York", "London", "Paris", "Amsterdam",
-    "Barcelona", "Berlin", "Tokyo", "Sydney", "Toronto", "Los Angeles",
-]
-
-CITY_META = {
-    "New York":    {"currency": "USD", "base": 185, "lat": 40.71,  "lon": -74.01},
-    "London":      {"currency": "GBP", "base": 160, "lat": 51.51,  "lon": -0.13},
-    "Paris":       {"currency": "EUR", "base": 140, "lat": 48.86,  "lon":  2.35},
-    "Amsterdam":   {"currency": "EUR", "base": 130, "lat": 52.37,  "lon":  4.90},
-    "Barcelona":   {"currency": "EUR", "base": 105, "lat": 41.38,  "lon":  2.17},
-    "Berlin":      {"currency": "EUR", "base":  95, "lat": 52.52,  "lon": 13.40},
-    "Tokyo":       {"currency": "JPY", "base": 110, "lat": 35.68,  "lon": 139.69},
-    "Sydney":      {"currency": "AUD", "base": 145, "lat": -33.87, "lon": 151.21},
-    "Toronto":     {"currency": "CAD", "base": 120, "lat": 43.65,  "lon": -79.38},
-    "Los Angeles": {"currency": "USD", "base": 170, "lat": 34.05,  "lon": -118.24},
-}
-
-MONTHS = ["Jan","Feb","Mar","Apr","May","Jun",
-          "Jul","Aug","Sep","Oct","Nov","Dec"]
-
-NEIGHBOURHOODS = {
-    "New York":    ["Manhattan","Brooklyn","Queens","Bronx","Staten Island"],
-    "London":      ["Westminster","Camden","Hackney","Shoreditch","Canary Wharf"],
-    "Paris":       ["Marais","Montmartre","Saint-Germain","Bastille","Pigalle"],
-    "Amsterdam":   ["Centrum","Jordaan","De Pijp","Oud-West","Oost"],
-    "Barcelona":   ["Eixample","Gothic Quarter","Gracia","Barceloneta","Sarria"],
-    "Berlin":      ["Mitte","Kreuzberg","Prenzlauer Berg","Friedrichshain","Charlottenburg"],
-    "Tokyo":       ["Shinjuku","Shibuya","Asakusa","Roppongi","Ginza"],
-    "Sydney":      ["CBD","Bondi","Surry Hills","Newtown","Manly"],
-    "Toronto":     ["Downtown","Kensington","Distillery","Yorkville","Annex"],
-    "Los Angeles": ["Hollywood","Venice","Santa Monica","Silver Lake","Downtown"],
-}
+from app.auth.models import UserDB
+from app.ml.predictor import MARKET_PROFILES, predictor
+from app.models.domain import NotificationDB, PredictionLog, PropertyDB, UserRole
 
 
-def _seed(city: str) -> int:
-    return sum(ord(c) for c in city)
+def _seed(value: str) -> int:
+    return sum(ord(char) for char in value)
 
 
-def get_city_stats(db: Optional[Session] = None) -> List[CityStats]:
-    if db:
-        rows = (
-            db.query(
-                ListingDB.city,
-                func.avg(ListingDB.actual_price),
-                func.min(ListingDB.actual_price),
-                func.max(ListingDB.actual_price),
-                func.count(ListingDB.id),
-                func.avg(ListingDB.review_score),
+def _safe_text(value: str | None, fallback: str) -> str:
+    if value is None:
+        return fallback
+    value = str(value).strip()
+    return value or fallback
+
+
+def _safe_number(value: float | int | None, fallback: float = 0.0) -> float:
+    if value is None:
+        return fallback
+    return float(value)
+
+
+def _price_distribution(avg_price: float) -> list[dict]:
+    buckets = []
+    for index, factor in enumerate([0.55, 0.75, 0.95, 1.1, 1.3, 1.55]):
+        buckets.append(
+            {
+                "bucket": f"{int(avg_price * factor * 0.8)}-{int(avg_price * factor)}",
+                "count": max(8, int(64 - abs(3 - index) * 10)),
+            }
+        )
+    return buckets
+
+
+def _trend_series(avg_price: float, occupancy: float) -> list[dict]:
+    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    current_month = datetime.now(timezone.utc).month - 1
+    series = []
+    for offset in range(12):
+        month_index = (current_month - 11 + offset) % 12
+        factor = 0.91 + (month_index % 6) * 0.04
+        price = round(avg_price * factor, 2)
+        occ = round(min(max(occupancy + (factor - 1) * 0.16, 0.35), 0.9), 2)
+        series.append(
+            {
+                "period": month_names[month_index],
+                "price": price,
+                "occupancy": occ,
+                "revenue": round(price * occ * 30, 2),
+            }
+        )
+    return series
+
+
+def market_map(city: str | None = None) -> list[dict]:
+    selected_markets = [predictor.get_market(city)] if city else list(MARKET_PROFILES.values())
+    points = []
+    for market in selected_markets:
+        for zone in market.zones:
+            rng = random.Random(_seed(f"{market.city}-{zone.name}"))
+            avg_price = round(market.avg_price_usd * zone.multiplier * rng.uniform(0.95, 1.07), 2)
+            occupancy = round(min(max(market.default_occupancy_rate + rng.uniform(-0.06, 0.06), 0.35), 0.9), 2)
+            points.append(
+                {
+                    "id": f"{market.city}-{zone.name}".lower().replace(" ", "-"),
+                    "title": f"{zone.name} benchmark",
+                    "city": market.city,
+                    "zone": zone.name,
+                    "latitude": round(zone.lat + rng.uniform(-0.01, 0.01), 5),
+                    "longitude": round(zone.lon + rng.uniform(-0.01, 0.01), 5),
+                    "avg_price": avg_price,
+                    "predicted_price": round(avg_price * rng.uniform(0.94, 1.08), 2),
+                    "occupancy_rate": occupancy,
+                    "revenue_potential": round(avg_price * occupancy * 30, 2),
+                    "competitiveness_score": round(rng.uniform(66, 94), 1),
+                }
             )
-            .group_by(ListingDB.city)
+    return points
+
+
+def zone_comparison(city: str) -> list[dict]:
+    market = predictor.get_market(city)
+    insights = []
+    for zone in market.zones:
+        rng = random.Random(_seed(f"zone-{city}-{zone.name}"))
+        avg_price = round(market.avg_price_usd * zone.multiplier * rng.uniform(0.96, 1.08), 2)
+        occupancy = round(min(max(market.default_occupancy_rate + rng.uniform(-0.05, 0.07), 0.35), 0.9), 2)
+        supply = round(rng.uniform(0.4, 1.0), 2)
+        demand = round(min(max(market.demand_index + rng.uniform(-0.08, 0.12), 0.72), 1.35), 2)
+        insights.append(
+            {
+                "zone": zone.name,
+                "city": city,
+                "avg_price": avg_price,
+                "occupancy_rate": occupancy,
+                "roi_score": round(avg_price * occupancy / max(supply, 0.3), 2),
+                "demand_index": demand,
+                "supply_index": supply,
+            }
+        )
+    return sorted(insights, key=lambda item: item["roi_score"], reverse=True)
+
+
+def _host_property_performance(db: Session, user: UserDB) -> list[dict]:
+    properties = db.query(PropertyDB).filter(PropertyDB.owner_id == user.id).all()
+    results = []
+    for property_record in properties:
+        request_payload = {
+            "city": property_record.city,
+            "country": property_record.country,
+            "zone": property_record.zone,
+            "property_type": property_record.property_type,
+            "room_type": property_record.room_type,
+            "bedrooms": property_record.bedrooms,
+            "bathrooms": property_record.bathrooms,
+            "beds": property_record.beds,
+            "guests": property_record.guests,
+            "minimum_nights": property_record.minimum_nights,
+            "review_score": property_record.review_score,
+            "review_count": property_record.review_count,
+            "availability_365": property_record.availability_365,
+            "base_occupancy_rate": property_record.base_occupancy_rate,
+            "amenities": property_record.amenities,
+            "latitude": property_record.latitude,
+            "longitude": property_record.longitude,
+            "superhost": property_record.is_superhost,
+            "instant_book": property_record.instant_book,
+            "season": "shoulder",
+        }
+        pricing = predictor.predict(request_payload)
+        results.append(
+            {
+                "property_id": property_record.id,
+                "title": property_record.title,
+                "city": property_record.city,
+                "zone": property_record.zone,
+                "recommended_price": pricing["predicted_price_local"],
+                "occupancy_rate": pricing["occupancy_rate"],
+                "monthly_revenue": pricing["revenue_estimate"]["projected_monthly_revenue"],
+                "market_position": pricing["market_position"],
+            }
+        )
+    return results
+
+
+def dashboard(db: Session, user: UserDB | None, city: str | None = None) -> dict:
+    market = predictor.get_market(city or "New York")
+    role = user.role if user else "guest"
+    notifications = []
+    if user:
+        notifications = (
+            db.query(NotificationDB)
+            .filter(NotificationDB.user_id == user.id)
+            .order_by(NotificationDB.created_at.desc())
+            .limit(6)
             .all()
         )
-        if rows:
-            return [
-                CityStats(
-                    city=r[0],
-                    avg_price=round(r[1], 2),
-                    median_price=round(r[1] * 0.92, 2),
-                    min_price=round(r[2], 2),
-                    max_price=round(r[3], 2),
-                    listing_count=r[4],
-                    avg_review_score=round(r[5] or 4.2, 2),
-                    currency=CITY_META.get(r[0], {}).get("currency", "USD"),
-                )
-                for r in rows
-            ]
 
-    # Synthetic demo data
-    stats = []
-    for city in CITIES:
-        rng = random.Random(_seed(city))
-        meta = CITY_META[city]
-        base = meta["base"]
-        stats.append(CityStats(
-            city=city,
-            avg_price=round(base * rng.uniform(0.95, 1.05), 2),
-            median_price=round(base * rng.uniform(0.80, 0.95), 2),
-            min_price=round(base * rng.uniform(0.25, 0.40), 2),
-            max_price=round(base * rng.uniform(3.0, 6.0), 2),
-            listing_count=rng.randint(3_000, 25_000),
-            avg_review_score=round(rng.uniform(4.0, 4.8), 2),
-            currency=meta["currency"],
-        ))
-    return stats
+    kpis = [
+        {
+            "label": "Avg nightly rate",
+            "value": round(market.avg_price_usd if market.currency == "USD" else market.avg_price_usd / market.usd_per_local_unit, 2),
+            "delta": 6.4,
+            "trend": "up",
+            "helper": f"{market.city} benchmark in {market.currency}",
+            "format": "currency",
+        },
+        {
+            "label": "Typical occupancy",
+            "value": round(market.default_occupancy_rate * 100, 1),
+            "delta": 2.7,
+            "trend": "up",
+            "helper": "30-day expected occupancy",
+            "format": "percent",
+        },
+        {
+            "label": "Revenue potential",
+            "value": round(market.avg_price_usd * market.default_occupancy_rate * 30, 2),
+            "delta": 7.9,
+            "trend": "up",
+            "helper": "Baseline monthly revenue",
+            "format": "currency",
+        },
+        {
+            "label": "Demand index",
+            "value": round(market.demand_index * 100, 1),
+            "delta": 1.8,
+            "trend": "up",
+            "helper": "Weighted market demand signal",
+            "format": "score",
+        },
+    ]
 
+    top_recommendations = predictor.predict(
+        {
+            "city": market.city,
+            "country": market.country,
+            "zone": market.zones[0].name,
+            "property_type": "Apartment",
+            "room_type": "Entire home/apt",
+            "bedrooms": 2,
+            "bathrooms": 1,
+            "beds": 2,
+            "guests": 4,
+            "minimum_nights": 2,
+            "review_score": 4.6,
+            "review_count": 48,
+            "availability_365": 230,
+            "base_occupancy_rate": market.default_occupancy_rate,
+            "amenities": ["Wifi", "Dedicated workspace"],
+            "season": "shoulder",
+            "superhost": True,
+            "instant_book": True,
+        }
+    )["recommendations"]
 
-def get_price_trends(city: Optional[str] = None) -> List[PriceTrend]:
-    """Monthly average prices for the past 12 months."""
-    targets = [city] if city else CITIES[:5]
-    trends = []
-    for c in targets:
-        rng = random.Random(_seed(c))
-        base = CITY_META[c]["base"]
-        for i, month in enumerate(MONTHS):
-            # Seasonal sine wave
-            seasonal = 1.0 + 0.15 * np.sin((i - 2) * np.pi / 6)
-            price = round(base * seasonal * rng.uniform(0.97, 1.03), 2)
-            trends.append(PriceTrend(month=month, avg_price=price, city=c))
-    return trends
-
-
-def get_neighbourhood_stats(city: str) -> List[NeighbourhoodStat]:
-    meta = CITY_META.get(city, {"lat": 0, "lon": 0, "base": 100})
-    neighbourhoods = NEIGHBOURHOODS.get(city, ["Central"])
-    stats = []
-    rng = random.Random(_seed(city))
-    for i, n in enumerate(neighbourhoods):
-        multiplier = 1.0 + (len(neighbourhoods) - i - 1) * 0.12
-        stats.append(NeighbourhoodStat(
-            neighbourhood=n,
-            city=city,
-            avg_price=round(meta["base"] * multiplier * rng.uniform(0.95, 1.05), 2),
-            listing_count=rng.randint(200, 4000),
-            latitude=meta["lat"] + rng.uniform(-0.05, 0.05),
-            longitude=meta["lon"] + rng.uniform(-0.05, 0.05),
-        ))
-    return stats
-
-
-def get_revenue_projections(occupancy_rate: float = 0.70) -> List[RevenueProjection]:
-    projections = []
-    for city in CITIES:
-        rng = random.Random(_seed(city))
-        base = CITY_META[city]["base"]
-        avg_price = base * rng.uniform(0.95, 1.05)
-        monthly = round(avg_price * occupancy_rate * 30, 2)
-        projections.append(RevenueProjection(
-            city=city,
-            occupancy_rate=occupancy_rate,
-            projected_monthly_revenue=monthly,
-            projected_annual_revenue=round(monthly * 12, 2),
-            avg_nightly_price=round(avg_price, 2),
-        ))
-    return projections
-
-
-def get_price_gap_analysis(db: Optional[Session] = None) -> List[PriceGapItem]:
-    gaps = []
-    for city in CITIES:
-        rng = random.Random(_seed(city))
-        base = CITY_META[city]["base"]
-        actual = round(base * rng.uniform(0.90, 1.10), 2)
-        predicted = round(base * rng.uniform(0.95, 1.05), 2)
-        gap_pct = round(((predicted - actual) / actual) * 100, 2)
-        total = rng.randint(1000, 8000)
-        gaps.append(PriceGapItem(
-            city=city,
-            avg_actual_price=actual,
-            avg_predicted_price=predicted,
-            gap_percentage=gap_pct,
-            overpriced_count=int(total * rng.uniform(0.20, 0.35)),
-            underpriced_count=int(total * rng.uniform(0.15, 0.30)),
-        ))
-    return gaps
-
-
-def get_market_overview(db: Optional[Session] = None) -> MarketOverview:
-    stats = get_city_stats(db)
-    prices = [s.avg_price for s in stats]
-    sorted_stats = sorted(stats, key=lambda x: x.avg_price)
-
-    total_listings = sum(s.listing_count for s in stats)
-    avg_global = round(sum(prices) / len(prices), 2)
-
-    # Most competitive = highest listing count
-    most_competitive = max(stats, key=lambda x: x.listing_count).city
-
-    return MarketOverview(
-        total_listings=total_listings,
-        cities_covered=len(stats),
-        avg_global_price=avg_global,
-        most_expensive_city=sorted_stats[-1].city,
-        most_affordable_city=sorted_stats[0].city,
-        most_competitive_city=most_competitive,
-        city_stats=stats,
+    property_performance = (
+        _host_property_performance(db, user) if user and user.role in {UserRole.user, UserRole.host} else []
     )
+    investment_opportunities = zone_comparison(market.city)[:3] if user and user.role in {UserRole.investor, UserRole.admin} else []
+
+    return {
+        "role": role,
+        "headline": f"{market.city} intelligence workspace",
+        "kpis": kpis,
+        "price_distribution": _price_distribution(market.avg_price_usd),
+        "trend_series": _trend_series(market.avg_price_usd, market.default_occupancy_rate),
+        "market_map": market_map(city=market.city),
+        "zone_comparison": zone_comparison(market.city),
+        "notifications": notifications,
+        "top_recommendations": top_recommendations,
+        "property_performance": property_performance,
+        "investment_opportunities": investment_opportunities,
+    }
+
+
+def prediction_history(db: Session, user: UserDB) -> list[dict]:
+    query = db.query(PredictionLog).order_by(PredictionLog.created_at.desc())
+    if user.role in {UserRole.user, UserRole.host}:
+        query = query.filter(PredictionLog.user_id == user.id)
+    predictions = query.limit(12).all()
+    return [
+        {
+            "id": item.id,
+            "city": _safe_text(item.city, "Unknown market"),
+            "zone": item.zone,
+            "property_type": _safe_text(item.property_type, "Unknown"),
+            "room_type": _safe_text(item.room_type, "Unknown"),
+            "predicted_price": _safe_number(item.predicted_price),
+            "occupancy_rate": _safe_number(item.occupancy_rate),
+            "revenue_estimate": _safe_number(item.revenue_estimate),
+            "competitiveness_score": _safe_number(item.competitiveness_score),
+            "created_at": item.created_at,
+        }
+        for item in predictions
+    ]
+
+
+def admin_overview(db: Session) -> dict:
+    users = db.query(UserDB).all()
+    recent_predictions = db.query(PredictionLog).order_by(PredictionLog.created_at.desc()).limit(10).all()
+    properties_count = db.query(PropertyDB).count()
+    predictions_count = db.query(PredictionLog).count()
+
+    kpis = [
+        {
+            "label": "Users",
+            "value": len(users),
+            "delta": 12.0,
+            "trend": "up",
+            "helper": "Registered platform accounts",
+            "format": "count",
+        },
+        {
+            "label": "Properties",
+            "value": properties_count,
+            "delta": 8.0,
+            "trend": "up",
+            "helper": "Managed host inventory",
+            "format": "count",
+        },
+        {
+            "label": "Predictions",
+            "value": predictions_count,
+            "delta": 18.0,
+            "trend": "up",
+            "helper": "Pricing engine usage",
+            "format": "count",
+        },
+        {
+            "label": "Active hosts",
+            "value": sum(1 for user in users if user.role in {UserRole.user, UserRole.host} and user.is_active),
+            "delta": 4.0,
+            "trend": "up",
+            "helper": "Currently active host accounts",
+            "format": "count",
+        },
+    ]
+
+    users_payload = []
+    for user in users:
+        users_payload.append(
+            {
+                "id": user.id,
+                "email": user.email,
+                "username": user.username,
+                "full_name": user.full_name or user.username,
+                "role": user.role,
+                "is_active": user.is_active,
+                "created_at": user.created_at,
+                "properties_count": len(user.properties),
+                "predictions_count": len(user.predictions),
+            }
+        )
+
+    recent_predictions_payload = [
+        {
+            "id": item.id,
+            "city": _safe_text(item.city, "Unknown market"),
+            "zone": item.zone,
+            "property_type": _safe_text(item.property_type, "Unknown"),
+            "room_type": _safe_text(item.room_type, "Unknown"),
+            "predicted_price": _safe_number(item.predicted_price),
+            "occupancy_rate": _safe_number(item.occupancy_rate),
+            "revenue_estimate": _safe_number(item.revenue_estimate),
+            "competitiveness_score": _safe_number(item.competitiveness_score),
+            "created_at": item.created_at,
+        }
+        for item in recent_predictions
+    ]
+
+    last_prediction = db.query(func.max(PredictionLog.created_at)).scalar()
+    system_metrics = [
+        {
+            "name": "Database",
+            "value": "Connected",
+            "status": "healthy",
+        },
+        {
+            "name": "Model version",
+            "value": predictor.predict(
+                {
+                    "city": "New York",
+                    "country": "United States",
+                    "zone": "Manhattan",
+                    "property_type": "Apartment",
+                    "room_type": "Entire home/apt",
+                    "bedrooms": 1,
+                    "bathrooms": 1,
+                    "beds": 1,
+                    "guests": 2,
+                    "minimum_nights": 2,
+                    "review_score": 4.7,
+                    "review_count": 40,
+                    "availability_365": 180,
+                    "base_occupancy_rate": 0.73,
+                    "amenities": ["Wifi"],
+                    "season": "shoulder",
+                    "superhost": False,
+                    "instant_book": False,
+                }
+            )["model_version"],
+            "status": "healthy",
+        },
+        {
+            "name": "Last prediction",
+            "value": last_prediction.isoformat() if last_prediction else "No predictions yet",
+            "status": "healthy" if last_prediction else "idle",
+        },
+    ]
+
+    return {
+        "kpis": kpis,
+        "users": users_payload,
+        "recent_predictions": recent_predictions_payload,
+        "system_metrics": system_metrics,
+    }
