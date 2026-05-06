@@ -1,66 +1,42 @@
-"""
-/api/v1/chat  — RAG Chatbot endpoints
-"""
-import uuid
-from typing import List, Optional
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
-from app.chatbot.engine import chatbot
+from app.auth.models import UserDB
+from app.auth.utils import get_current_user_optional
+from app.core.database import get_db
+from app.models.schemas import ChatRequest, ChatResponse, ChatSuggestionsResponse
+from app.services.chatbot import reply as chatbot_reply
+from app.services.chatbot import suggestions_response
 
-router = APIRouter(prefix="/chat", tags=["Chatbot"])
-
-
-class ChatRequest(BaseModel):
-    message:    str
-    session_id: Optional[str] = None
+router = APIRouter(prefix="/assistant", tags=["AI Assistant"])
 
 
-class ChatResponse(BaseModel):
-    session_id: str
-    answer:     str
-    sources:    List[dict]
-    turn:       int
+@router.post("/chat", response_model=ChatResponse)
+def chat(
+    payload: ChatRequest,
+    db: Session = Depends(get_db),
+    current_user: UserDB | None = Depends(get_current_user_optional),
+):
+    return chatbot_reply(
+        db,
+        message=payload.message,
+        user=current_user,
+        session_id=payload.session_id,
+        property_id=payload.property_id,
+        prediction_id=payload.prediction_id,
+        language=payload.language,
+    )
 
 
-@router.post("/message", response_model=ChatResponse)
-def send_message(payload: ChatRequest):
-    """Send a message to the RAG pricing chatbot."""
-    if not payload.message.strip():
-        raise HTTPException(status_code=400, detail="Message cannot be empty")
-
-    session_id = payload.session_id or f"anon_{uuid.uuid4().hex[:8]}"
-    result     = chatbot.chat(session_id, payload.message.strip())
-    return ChatResponse(**result)
+@router.get("/suggestions", response_model=ChatSuggestionsResponse)
+def suggestions(current_user: UserDB | None = Depends(get_current_user_optional)):
+    return suggestions_response(current_user)
 
 
-@router.get("/history/{session_id}")
-def get_history(session_id: str):
-    """Get conversation history for a session."""
-    return chatbot.get_history(session_id)
-
-
-@router.delete("/session/{session_id}")
-def clear_session(session_id: str):
-    """Clear a chat session's history."""
-    chatbot.clear_session(session_id)
-    return {"message": "Session cleared"}
-
-
-@router.get("/suggestions")
-def get_suggestions():
-    """Suggested questions for the chat UI."""
-    return [
-        {"question": "What is the best price for a villa in Djerba in high season?",  "category": "Tunisia"},
-        {"question": "How does having a pool affect my Airbnb price in Tunisia?",      "category": "Amenities"},
-        {"question": "Which Tunisian city has the highest monthly revenue?",           "category": "Tunisia"},
-        {"question": "How much more expensive is High season vs Low season?",          "category": "Seasonality"},
-        {"question": "What is the average Airbnb price in New York?",                  "category": "Global"},
-        {"question": "How do I use the price predictor?",                              "category": "Platform"},
-        {"question": "What does market position mean in my prediction result?",        "category": "Platform"},
-        {"question": "Is Paris or London more expensive on Airbnb?",                   "category": "Global"},
-        {"question": "How can I increase my occupancy rate in Tunisia?",               "category": "Strategy"},
-        {"question": "Which amenities should I add to my apartment in Sousse?",        "category": "Amenities"},
-        {"question": "How does the admin panel work?",                                 "category": "Platform"},
-        {"question": "What is the difference between penthouse and apartment pricing?", "category": "Tunisia"},
-    ]
+@router.post("/message", response_model=ChatResponse, include_in_schema=False)
+def legacy_chat(
+    payload: ChatRequest,
+    db: Session = Depends(get_db),
+    current_user: UserDB | None = Depends(get_current_user_optional),
+):
+    return chat(payload, db, current_user)
