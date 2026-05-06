@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -42,7 +42,6 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
     [referenceData]
   )
   const countryOptions = useMemo(() => getCountryOptions(), [])
-  const cityOptions = useMemo(() => getCityOptions(form.country), [form.country])
 
   const seeded = useMemo(() => {
     if (!propertySeed) return baseForm
@@ -73,6 +72,14 @@ export default function PricingWorkbench({ referenceData, propertySeed, title = 
   const [result, setResult] = useState(null)
   const [simulation, setSimulation] = useState(null)
   const [loading, setLoading] = useState(false)
+
+  const cityOptions = useMemo(() => getCityOptions(form.country), [form.country])
+
+  useEffect(() => {
+    setForm(seeded)
+    setResult(null)
+    setSimulation(null)
+  }, [seeded])
 
   const activeMarket = marketLookup[form.city]
   const zoneOptions = activeMarket?.zones || [
