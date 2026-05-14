@@ -24,8 +24,10 @@ class Settings(BaseSettings):
     FEATURE_NAMES_PATH: str = "app/ml/artifacts/feature_names.joblib"
     MODEL_VERSION: str = "pricing-engine-v2"
 
-    ANTHROPIC_API_KEY: str = ""
-    ANTHROPIC_MODEL: str = "claude-3-5-haiku-20241022"
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_TEXT_MODEL: str = "mistral:latest"
+    OLLAMA_VISION_MODEL: str = "mistral:latest"
+    OLLAMA_TEXT_TIMEOUT_SECONDS: float = 180.0
 
     model_config = SettingsConfigDict(
         env_file=".env",
