@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Heart, MapPin, Plus, SlidersHorizontal, Star, Trash2 } from 'lucide-react'
+import { Heart, ImagePlus, MapPin, Plus, SlidersHorizontal, Sparkles, Star, Trash2 } from 'lucide-react'
 import MarketMap from '../components/MarketMap'
 import PricingWorkbench from '../components/PricingWorkbench'
 import {
@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../context/useAuth'
 import {
   createProperty,
+  createDemoProperties,
   deleteProperty,
   fetchDashboard,
   fetchProperties,
@@ -30,6 +31,7 @@ import { DEFAULT_CITY, DEFAULT_COUNTRY, findMarket, firstCityForCountry, getCity
 const emptyProperty = {
   title: '',
   description: '',
+  image_url: '',
   city: DEFAULT_CITY,
   country: DEFAULT_COUNTRY,
   zone: 'Manhattan',
@@ -78,6 +80,7 @@ export default function HostPage() {
   const [form, setForm] = useState(emptyProperty)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [seeding, setSeeding] = useState(false)
   const [error, setError] = useState('')
 
   const countryOptions = useMemo(() => getCountryOptions(referenceData), [referenceData])
@@ -206,6 +209,29 @@ export default function HostPage() {
     }
   }
 
+  function handleImageFile(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      setForm((current) => ({ ...current, image_url: String(reader.result || '') }))
+    }
+    reader.readAsDataURL(file)
+  }
+
+  async function handleSeedDemo() {
+    setSeeding(true)
+    setError('')
+    try {
+      await createDemoProperties(resolvedToken)
+      await loadWorkspace(filters.city)
+    } catch (err) {
+      setError(err?.response?.data?.detail || 'Unable to add demo listings.')
+    } finally {
+      setSeeding(false)
+    }
+  }
+
   async function handleDelete(propertyId) {
     try {
       await deleteProperty(propertyId, resolvedToken)
@@ -309,6 +335,14 @@ export default function HostPage() {
         eyebrow="Listing gallery"
         title="Airbnb-style portfolio browse"
         description="Select a property card to open its pricing simulator and explainability stack."
+        actions={
+          <Button type="button" tone="accent" onClick={handleSeedDemo} disabled={seeding}>
+            <span className="inline-flex items-center gap-2">
+              <Sparkles className="h-4 w-4" />
+              {seeding ? 'Adding listings...' : 'Auto-add demo listings'}
+            </span>
+          </Button>
+        }
       />
 
       {error && (
@@ -338,7 +372,12 @@ export default function HostPage() {
                     selectedPropertyId === property.id ? 'border-rose-300 bg-rose-50/60' : 'border-slate-200 bg-white'
                   }`}
                 >
-                  <div className={`listing-image h-56 bg-gradient-to-br ${propertyTheme(property.id)} p-5 text-white`}>
+                  <div className={`listing-image relative h-56 overflow-hidden bg-gradient-to-br ${propertyTheme(property.id)} p-5 text-white`}>
+                    {property.image_url ? (
+                      <img src={property.image_url} alt={property.title} className="absolute inset-0 h-full w-full object-cover" />
+                    ) : null}
+                    <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/5 to-black/55" />
+                    <div className="relative z-10">
                     <div className="flex items-start justify-between">
                       <Badge tone="neutral">{property.property_type}</Badge>
                       <button type="button" className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 backdrop-blur">
@@ -353,6 +392,7 @@ export default function HostPage() {
                       <div className="rounded-full bg-white/15 px-3 py-2 text-sm font-semibold backdrop-blur">
                         {formatCurrency(performance?.recommended_price || 0)}
                       </div>
+                    </div>
                     </div>
                   </div>
                   <div className="space-y-4 p-5">
@@ -423,6 +463,17 @@ export default function HostPage() {
             <form className="mt-6 grid gap-4 md:grid-cols-2" onSubmit={handleCreate}>
               <Input label="Title" value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} className="md:col-span-2" />
               <Textarea label="Description" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className="md:col-span-2" />
+              <div className="md:col-span-2">
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-[24px] border border-dashed border-rose-200 bg-rose-50/60 p-5 text-center transition hover:bg-rose-50">
+                  <ImagePlus className="h-6 w-6 text-rose-600" />
+                  <span className="mt-2 text-sm font-semibold text-slate-900">{form.image_url ? 'Change listing image' : 'Upload listing image'}</span>
+                  <span className="mt-1 text-xs text-slate-500">Used in the property card and AI context.</span>
+                  <input type="file" accept="image/*" className="hidden" onChange={handleImageFile} />
+                </label>
+                {form.image_url ? (
+                  <img src={form.image_url} alt="Listing preview" className="mt-3 h-40 w-full rounded-[22px] object-cover" />
+                ) : null}
+              </div>
               <Select
                 label="Country"
                 value={form.country}

@@ -3,7 +3,7 @@ import { Loader2, TrendingDown, TrendingUp } from 'lucide-react'
 
 export function Card({ children, className = '' }) {
   return (
-    <div className={clsx('rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-soft', className)}>
+    <div className={clsx('rounded-[28px] border border-slate-200/80 bg-white/90 p-5 text-slate-950 shadow-soft backdrop-blur-xl', className)}>
       {children}
     </div>
   )
@@ -24,9 +24,9 @@ export function SectionTitle({ eyebrow, title, description, actions }) {
   return (
     <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
       <div>
-        {eyebrow && <p className="text-xs font-semibold uppercase tracking-[0.3em] text-rose-500">{eyebrow}</p>}
+        {eyebrow && <p className="text-xs font-semibold uppercase tracking-[0.3em] text-rose-600">{eyebrow}</p>}
         <h2 className="mt-2 font-display text-3xl text-slate-950">{title}</h2>
-        {description && <p className="mt-2 max-w-2xl text-sm text-slate-600">{description}</p>}
+        {description && <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{description}</p>}
       </div>
       {actions}
     </div>
@@ -56,7 +56,7 @@ export function KpiCard({ item }) {
 export function LoadingState({ label = 'Loading workspace...' }) {
   return (
     <div className="flex min-h-[240px] flex-col items-center justify-center gap-3">
-      <Loader2 className="h-7 w-7 animate-spin text-rose-500" />
+      <Loader2 className="h-7 w-7 animate-spin text-rose-600" />
       <p className="text-sm text-slate-500">{label}</p>
     </div>
   )
@@ -65,7 +65,7 @@ export function LoadingState({ label = 'Loading workspace...' }) {
 export function EmptyState({ title, description, action }) {
   return (
     <Card className="border-dashed">
-      <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
+      <h3 className="text-lg font-semibold text-slate-950">{title}</h3>
       <p className="mt-2 text-sm text-slate-500">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </Card>
@@ -78,7 +78,7 @@ export function Input({ label, className = '', ...props }) {
       {label && <span className="font-medium text-slate-700">{label}</span>}
       <input
         {...props}
-        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-400 focus:ring-4 focus:ring-rose-500/10"
+        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-rose-600 focus:ring-4 focus:ring-rose-600/10"
       />
     </label>
   )
@@ -90,7 +90,7 @@ export function Select({ label, children, className = '', ...props }) {
       {label && <span className="font-medium text-slate-700">{label}</span>}
       <select
         {...props}
-        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-400 focus:ring-4 focus:ring-rose-500/10"
+        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-600 focus:ring-4 focus:ring-rose-600/10"
       >
         {children}
       </select>
@@ -104,7 +104,7 @@ export function Textarea({ label, className = '', ...props }) {
       {label && <span className="font-medium text-slate-700">{label}</span>}
       <textarea
         {...props}
-        className="min-h-[120px] rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-400 focus:ring-4 focus:ring-rose-500/10"
+        className="min-h-[120px] rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-rose-600 focus:ring-4 focus:ring-rose-600/10"
       />
     </label>
   )
@@ -113,13 +113,13 @@ export function Textarea({ label, className = '', ...props }) {
 export function Button({ children, tone = 'primary', className = '', ...props }) {
   const tones = {
     primary: 'bg-slate-950 text-white hover:bg-slate-800',
-    secondary: 'bg-white text-slate-900 border border-slate-200 hover:border-slate-300 hover:bg-slate-50',
-    accent: 'bg-rose-500 text-white hover:bg-rose-400',
+    secondary: 'border border-slate-200 bg-white text-slate-900 hover:border-slate-300 hover:bg-slate-50',
+    accent: 'bg-rose-600 text-white hover:bg-rose-700',
   }
   return (
     <button
       {...props}
-      className={clsx('rounded-2xl px-4 py-3 text-sm font-semibold transition', tones[tone], className)}
+      className={clsx('rounded-2xl px-4 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50', tones[tone], className)}
     >
       {children}
     </button>

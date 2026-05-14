@@ -183,6 +183,11 @@ export async function createProperty(payload, token) {
   return data
 }
 
+export async function createDemoProperties(token) {
+  const { data } = await api.post('/properties/demo', {}, getAuthConfig({ method: 'POST', url: '/properties/demo' }, token))
+  return data
+}
+
 export async function updateProperty(id, payload, token) {
   const { data } = await api.patch(
     `/properties/${id}`,

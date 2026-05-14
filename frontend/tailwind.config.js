@@ -4,10 +4,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        coral:   { DEFAULT: '#E8705A', light: '#F2A896', dark: '#C45240' },
+        // Airbnb colors
+        airbnb:  { DEFAULT: '#FF385C', dark: '#E31C3D', light: '#FF6B6B' },
+        coral:   { DEFAULT: '#FF385C', light: '#FF7A8F', dark: '#E31C3D' },
         cream:   { DEFAULT: '#FDF6F0', dark: '#F5E8DC' },
-        slate:   { DEFAULT: '#2D3748', light: '#4A5568' },
-        muted:   '#718096',
+        slate:   { DEFAULT: '#222222', light: '#4A5568' },
+        muted:   '#717171',
         surface: '#FFFFFF',
       },
       fontFamily: {

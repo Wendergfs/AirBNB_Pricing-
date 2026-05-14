@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Building2, Calendar, Mail, Save, Shield, UserCircle2 } from 'lucide-react'
+import { Building2, Calendar, ImagePlus, Mail, Save, Shield, UserCircle2 } from 'lucide-react'
 import { Badge, Button, Card, EmptyState, Input, SectionTitle } from '../components/ui'
 import { useAuth } from '../context/useAuth'
 
@@ -11,6 +11,7 @@ export default function ProfilePage() {
   const [form, setForm] = useState({
     full_name: user?.full_name || '',
     company: user?.company || '',
+    avatar_url: user?.avatar_url || '',
   })
 
   const joinedAt = useMemo(() => {
@@ -37,6 +38,16 @@ export default function ProfilePage() {
     }
   }
 
+  function handleAvatarFile(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      setForm((current) => ({ ...current, avatar_url: String(reader.result || '') }))
+    }
+    reader.readAsDataURL(file)
+  }
+
   return (
     <div className="space-y-6 page-enter">
       <SectionTitle
@@ -48,8 +59,12 @@ export default function ProfilePage() {
       <div className="grid gap-6 xl:grid-cols-[0.95fr,1.05fr]">
         <Card>
           <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-[22px] bg-rose-50 text-2xl font-semibold text-rose-500">
-              {(user.full_name || user.username || 'S').slice(0, 1).toUpperCase()}
+            <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-[22px] bg-rose-50 text-2xl font-semibold text-rose-500">
+              {(form.avatar_url || user.avatar_url) ? (
+                <img src={form.avatar_url || user.avatar_url} alt="" className="h-full w-full object-cover" />
+              ) : (
+                (user.full_name || user.username || 'S').slice(0, 1).toUpperCase()
+              )}
             </div>
             <div>
               <p className="text-xl font-semibold text-slate-950">{user.full_name || user.username}</p>
@@ -99,6 +114,16 @@ export default function ProfilePage() {
           <p className="mt-1 text-sm text-slate-500">Update the details used across portfolio, investor, and admin views.</p>
 
           <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
+            <label className="flex cursor-pointer items-center gap-4 rounded-[24px] border border-dashed border-rose-200 bg-rose-50/70 p-4 transition hover:bg-rose-50">
+              <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-white text-rose-600">
+                {form.avatar_url ? <img src={form.avatar_url} alt="Profile preview" className="h-full w-full object-cover" /> : <ImagePlus className="h-6 w-6" />}
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Upload profile image</p>
+                <p className="text-sm text-slate-500">This avatar appears in the workspace header and profile card.</p>
+              </div>
+              <input type="file" accept="image/*" className="hidden" onChange={handleAvatarFile} />
+            </label>
             <Input
               label="Full name"
               value={form.full_name}

@@ -1,65 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, History, Mic, MicOff, Sparkles, Trash2, Volume2 } from 'lucide-react'
-import { Badge, Button, Card, EmptyState, Input, SectionTitle, Select } from '../components/ui'
+import { Bot, Brain, History, ImagePlus, Mic, MicOff, Send, Sparkles, Trash2, Volume2, X } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import { fetchAssistantSuggestions, sendAssistantMessage } from '../utils/api'
 import { clearAssistantHistory, loadAssistantHistory, saveAssistantHistory } from '../utils/assistantHistoryStorage'
-import {
-  canUseSpeechRecognition,
-  canUseSpeechSynthesis,
-  createSpeechRecognizer,
-  speakText,
-  stopSpeaking,
-} from '../utils/speech'
+import { canUseSpeechRecognition, canUseSpeechSynthesis, createSpeechRecognizer, speakText, stopSpeaking } from '../utils/speech'
 
 function formatApiDetail(detail) {
   if (detail == null) return 'Request failed'
   if (typeof detail === 'string') return detail
-  if (Array.isArray(detail)) {
-    return detail.map((item) => (typeof item === 'object' && item?.msg ? item.msg : JSON.stringify(item))).join(' · ')
-  }
+  if (Array.isArray(detail)) return detail.map((item) => (typeof item === 'object' && item?.msg ? item.msg : JSON.stringify(item))).join(' - ')
   return 'Request failed'
 }
 
 function RichAnswer({ text }) {
   if (!text) return null
   const parts = text.split(/(\*\*.+?\*\*)/g)
-  return (
-    <>
-      {parts.map((chunk, i) => {
-        const m = chunk.match(/^\*\*(.+)\*\*$/)
-        if (m) return <strong key={i} className="font-semibold text-slate-950">{m[1]}</strong>
-        return <span key={i}>{chunk}</span>
-      })}
-    </>
-  )
+  return <>{parts.map((chunk, index) => { const match = chunk.match(/^\*\*(.+)\*\*$/); return match ? <strong key={index}>{match[1]}</strong> : <span key={index}>{chunk}</span> })}</>
 }
 
 const WELCOME = {
   role: 'assistant',
-  content:
-    "Hi — I'm the **StaySense** pricing copilot. I answer using **your latest prediction**, your **saved listings** when you're signed in, and the same **market engine** as Host studio and Investor lab. Use the **microphone** to dictate, **play** on a reply to hear it, and your thread is **saved in this browser**.",
+  content: "Welcome to **Staylytics AI Investor Assistant**. I can analyze Airbnb markets, compare cities, estimate ROI, explain risk, identify undervalued zones, and recommend pricing strategies using platform data. Ask me where you should invest next.",
   insights: [],
   welcome: true,
 }
 
-const MAX_STORED_MESSAGES = 80
+const DEFAULT_SUGGESTIONS = [
+  { category: 'Market Analysis', question: 'Analyze the Barcelona Airbnb market: ROI, risks, and growth potential.' },
+  { category: 'City Comparison', question: 'Compare Lisbon vs Madrid for a short-term rental investor.' },
+  { category: 'ROI Strategy', question: 'What is the safest European market for long-term Airbnb growth?' },
+  { category: 'Risk', question: 'What are the biggest risks in the London Airbnb market?' },
+  { category: 'Pricing', question: 'How should I price a two-bedroom Airbnb in Paris for high occupancy?' },
+  { category: 'Opportunity', question: 'Which markets look undervalued right now?' },
+]
 
 function normalizeStoredMessages(raw) {
   if (!Array.isArray(raw)) return null
   const out = []
   for (const item of raw) {
     if (item && typeof item === 'object' && (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string') {
-      out.push({
-        role: item.role,
-        content: item.content,
-        insights: Array.isArray(item.insights) ? item.insights : undefined,
-        sources: Array.isArray(item.sources) ? item.sources : undefined,
-        intent: typeof item.intent === 'string' ? item.intent : undefined,
-        generator: item.generator === 'llm' || item.generator === 'rules' || item.generator === 'policy' ? item.generator : undefined,
-        chatRole: typeof item.chatRole === 'string' ? item.chatRole : (typeof item.chat_role === 'string' ? item.chat_role : undefined),
-        welcome: item.welcome === true,
-      })
+      out.push({ role: item.role, content: item.content, insights: Array.isArray(item.insights) ? item.insights : undefined, sources: Array.isArray(item.sources) ? item.sources : undefined, intent: typeof item.intent === 'string' ? item.intent : undefined, generator: item.generator, welcome: item.welcome === true })
     }
   }
   return out.length ? out : null
@@ -71,53 +51,51 @@ export default function AssistantPage() {
   const [message, setMessage] = useState('')
   const [sessionId, setSessionId] = useState(null)
   const [messages, setMessages] = useState([WELCOME])
-  const [suggestions, setSuggestions] = useState([])
-  const [activeRole, setActiveRole] = useState('guest')
+  const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS)
+  const [activeRole, setActiveRole] = useState('investor')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [voiceLang, setVoiceLang] = useState(() => {
     try {
-      const nav = typeof navigator !== 'undefined' ? navigator.language || 'fr-FR' : 'fr-FR'
-      if (nav.startsWith('fr')) return 'fr-FR'
-      if (nav.startsWith('ar')) return 'ar-TN'
+      const lang = typeof navigator !== 'undefined' ? navigator.language || 'en-US' : 'en-US'
+      if (lang.startsWith('fr')) return 'fr-FR'
+      if (lang.startsWith('ar')) return 'ar-TN'
       return 'en-US'
     } catch {
-      return 'fr-FR'
+      return 'en-US'
     }
   })
   const [listening, setListening] = useState(false)
   const [speechInterim, setSpeechInterim] = useState('')
   const [autoRead, setAutoRead] = useState(false)
-  const [ttsMessageIndex, setTtsMessageIndex] = useState(null)
-  const scrollAnchorRef = useRef(null)
+  const [ttsIdx, setTtsIdx] = useState(null)
+  const [attachedImage, setAttachedImage] = useState(null)
+  const scrollRef = useRef(null)
   const recognizerRef = useRef(null)
-  const saveTimerRef = useRef(null)
+  const saveTimer = useRef(null)
+  const inputRef = useRef(null)
 
   useEffect(() => {
     fetchAssistantSuggestions()
-      .then((data) => {
-        setSuggestions(Array.isArray(data) ? data : (data?.prompts_for_you || []))
-        setActiveRole(data?.active_role || 'guest')
+      .then((payload) => {
+        const next = Array.isArray(payload) ? payload : (payload?.prompts_for_you || [])
+        setSuggestions(next.length ? next : DEFAULT_SUGGESTIONS)
+        setActiveRole(payload?.active_role || 'investor')
       })
-      .catch(() => {})
+      .catch(() => setSuggestions(DEFAULT_SUGGESTIONS))
   }, [])
 
-  /** Hydrate history from localStorage when the signed-in user changes */
   useEffect(() => {
-    try {
-      window.speechSynthesis?.cancel()
-    } catch {
-      /* ignore */
-    }
+    try { window.speechSynthesis?.cancel() } catch {}
     recognizerRef.current?.abort()
     recognizerRef.current = null
     setListening(false)
     setSpeechInterim('')
-    setTtsMessageIndex(null)
+    setTtsIdx(null)
     const stored = loadAssistantHistory(userId)
-    const normalized = stored?.messages ? normalizeStoredMessages(stored.messages) : null
-    if (normalized?.length) {
-      setMessages(normalized)
+    const norm = stored?.messages ? normalizeStoredMessages(stored.messages) : null
+    if (norm?.length) {
+      setMessages(norm)
       setSessionId(stored.sessionId ?? null)
     } else {
       setMessages([WELCOME])
@@ -125,26 +103,14 @@ export default function AssistantPage() {
     }
   }, [userId])
 
-  /** Persist history (debounced) */
   useEffect(() => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = setTimeout(() => {
-      const trimmed = messages.slice(-MAX_STORED_MESSAGES)
-      saveAssistantHistory(userId, { sessionId, messages: trimmed })
-    }, 400)
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-    }
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => saveAssistantHistory(userId, { sessionId, messages: messages.slice(-80) }), 400)
+    return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
   }, [messages, sessionId, userId])
 
-  useEffect(() => {
-    scrollAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [messages, loading])
-
-  useEffect(() => () => {
-    recognizerRef.current?.abort()
-    stopSpeaking()
-  }, [])
+  useEffect(() => { scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, loading])
+  useEffect(() => () => { recognizerRef.current?.abort(); stopSpeaking() }, [])
 
   const stopListening = useCallback(() => {
     recognizerRef.current?.abort()
@@ -162,23 +128,22 @@ export default function AssistantPage() {
     stopSpeaking()
     const rec = createSpeechRecognizer({
       lang: voiceLang,
-      onInterim: (t) => setSpeechInterim(t),
-      onFinal: (t) => {
-        if (!t) return
-        setMessage((prev) => {
-          const base = prev.trim()
-          return base ? `${base} ${t}` : t
+      onInterim: (text) => setSpeechInterim(text),
+      onFinal: (text) => {
+        if (!text) return
+        setMessage((previous) => {
+          const base = previous.trim()
+          return base ? `${base} ${text}` : text
         })
         setSpeechInterim('')
       },
-      onError: (e) => {
-        const msg = e?.error === 'not-allowed' ? 'Microphone access denied.' : `Voice input error: ${e?.error || 'unknown'}`
-        setError(msg)
+      onError: (event) => {
+        setError(event?.error === 'not-allowed' ? 'Microphone permission was denied.' : `Voice recognition error: ${event?.error || 'unknown'}`)
         stopListening()
       },
     })
     if (!rec) {
-      setError('Could not start voice recognition.')
+      setError('Unable to start voice recognition.')
       return
     }
     recognizerRef.current = rec
@@ -204,266 +169,266 @@ export default function AssistantPage() {
     setMessages([WELCOME])
   }, [userId, stopListening])
 
-  const playMessageAloud = useCallback(
-    (text, index) => {
-      if (!canUseSpeechSynthesis()) {
-        setError('Text-to-speech is not supported in this browser.')
-        return
-      }
-      setError('')
-      stopSpeaking()
-      setTtsMessageIndex(index)
-      speakText(`${text}`, {
-        lang: voiceLang,
-        onEnd: () => setTtsMessageIndex(null),
-        onError: () => setTtsMessageIndex(null),
-      })
-    },
-    [voiceLang]
-  )
+  const playAloud = useCallback((text, index) => {
+    if (!canUseSpeechSynthesis()) {
+      setError('Text-to-speech is not supported in this browser.')
+      return
+    }
+    setError('')
+    stopSpeaking()
+    setTtsIdx(index)
+    speakText(text, { lang: voiceLang, onEnd: () => setTtsIdx(null), onError: () => setTtsIdx(null) })
+  }, [voiceLang])
 
-  async function handleSend(nextMessage = message) {
-    if (!nextMessage.trim()) return
+  function handleImageAttach(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      setAttachedImage({
+        data: String(reader.result || ''),
+        mime: file.type || 'image/jpeg',
+        name: file.name,
+      })
+    }
+    reader.readAsDataURL(file)
+  }
+
+  async function handleSend(next = message) {
+    const outgoing = next.trim() || (attachedImage ? 'Analyze this uploaded image as an Airbnb investment/listing asset.' : '')
+    if (!outgoing) return
     stopListening()
     stopSpeaking()
-    setTtsMessageIndex(null)
+    setTtsIdx(null)
     setLoading(true)
     setError('')
-    const userMessage = { role: 'user', content: nextMessage }
+    const userMsg = { role: 'user', content: attachedImage ? `${outgoing}\n\n[Image attached: ${attachedImage.name}]` : outgoing }
     setMessage('')
     try {
-      const response = await sendAssistantMessage({ message: nextMessage, session_id: sessionId, language: voiceLang }, token)
-      setSessionId(response.session_id)
-      if (response.role) setActiveRole(response.role)
-      const assistantMsg = {
-        role: 'assistant',
-        content: response.answer,
-        insights: response.insights,
-        sources: response.sources,
-        intent: response.intent,
-        generator: response.generator,
-        chatRole: response.role,
-      }
+      const imagePayload = attachedImage
+        ? { image_data: attachedImage.data, image_mime: attachedImage.mime, image_name: attachedImage.name }
+        : {}
+      const res = await sendAssistantMessage({ message: outgoing, session_id: sessionId, language: voiceLang, ...imagePayload }, token)
+      setSessionId(res.session_id)
+      if (res.role) setActiveRole(res.role)
+      const assistantMsg = { role: 'assistant', content: res.answer, insights: res.insights, sources: res.sources, intent: res.intent, generator: res.generator }
       setMessages((current) => {
-        const next = [...current, userMessage, assistantMsg]
+        const nextMessages = [...current, userMsg, assistantMsg]
         if (autoRead && canUseSpeechSynthesis()) {
-          const idx = next.length - 1
+          const i = nextMessages.length - 1
           queueMicrotask(() => {
-            setTtsMessageIndex(idx)
-            speakText(response.answer, {
-              lang: voiceLang,
-              onEnd: () => setTtsMessageIndex(null),
-              onError: () => setTtsMessageIndex(null),
-            })
+            setTtsIdx(i)
+            speakText(res.answer, { lang: voiceLang, onEnd: () => setTtsIdx(null), onError: () => setTtsIdx(null) })
           })
         }
-        return next
+        return nextMessages
       })
+      setAttachedImage(null)
     } catch (err) {
-      setMessages((current) => [...current, userMessage])
-      setError(formatApiDetail(err?.response?.data?.detail) || 'The assistant is unavailable right now.')
+      setMessages((current) => [...current, userMsg])
+      setError(formatApiDetail(err?.response?.data?.detail) || 'Assistant unavailable.')
     } finally {
       setLoading(false)
     }
   }
 
-  const sttSupported = canUseSpeechRecognition()
-  const ttsSupported = canUseSpeechSynthesis()
+  const sttOk = canUseSpeechRecognition()
+  const ttsOk = canUseSpeechSynthesis()
 
   return (
-    <div className="space-y-6 page-enter">
-      <SectionTitle
-        eyebrow="AI assistant"
-        title="Ask the platform to reason through pricing decisions"
-        description="Project-scoped chat for English, French, and Arabic/Tunisian questions. It uses Claude when configured, otherwise a local rules engine; role boundaries are enforced either way."
-        actions={(
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-              <input
-                type="checkbox"
-                checked={autoRead}
-                onChange={(e) => setAutoRead(e.target.checked)}
-                className="rounded border-slate-300"
-              />
-              Auto-read replies
-            </label>
-            <Button type="button" tone="secondary" onClick={clearConversation} className="!py-2 !text-xs">
-              <Trash2 className="mr-1.5 inline h-3.5 w-3.5" />
-              Clear history
-            </Button>
+    <div className="page-enter grid min-h-[calc(100vh-118px)] gap-5 xl:grid-cols-[310px,1fr,340px]">
+      <aside className="hidden rounded-[30px] border border-slate-200 bg-white/90 p-5 shadow-soft backdrop-blur-xl xl:block">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ff385c]">
+            <Sparkles className="h-5 w-5" />
           </div>
-        )}
-      />
+          <div>
+            <p className="text-xs uppercase tracking-[0.24em] text-rose-600">Advisor mode</p>
+            <p className="font-semibold text-slate-950 capitalize">{activeRole}</p>
+          </div>
+        </div>
 
-      {error ? <EmptyState title="Assistant unavailable" description={error} /> : null}
+        <div className="mt-6 rounded-[24px] border border-slate-200 bg-slate-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">Capabilities</p>
+          <div className="mt-4 space-y-3 text-sm text-slate-600">
+            {['ROI estimation', 'Risk assessment', 'City comparison', 'Pricing strategy', 'Demand trends', 'Opportunity scoring'].map((item) => (
+              <div key={item} className="flex items-center gap-3">
+                <span className="h-2 w-2 rounded-full bg-rose-600" />
+                {item}
+              </div>
+            ))}
+          </div>
+        </div>
 
-      <div className="grid gap-6 xl:grid-cols-[0.72fr,1.28fr]">
-        <Card>
-          <p className="text-sm font-semibold text-slate-900">Suggested prompts</p>
-          <p className="mt-1 text-xs text-slate-500">Starters for your current role: {activeRole}. Your own wording drives the reply, including French and Arabic/Tunisian dialect.</p>
-          <div className="mt-4 space-y-3">
+        <div className="mt-5">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">Investment prompts</p>
+          <div className="premium-scroll max-h-[520px] space-y-2 overflow-y-auto pr-1">
             {suggestions.map((item) => (
-              <button
-                type="button"
-                key={item.question}
-                onClick={() => handleSend(item.question)}
-                className="w-full rounded-2xl border border-slate-200 p-4 text-left text-sm text-slate-600 transition hover:border-cyan-500 hover:bg-cyan-50"
-              >
-                <span className="font-semibold text-slate-900">{item.category}</span>
-                <p className="mt-2">{item.question}</p>
+              <button key={item.question} onClick={() => handleSend(item.question)} className="w-full rounded-[20px] border border-slate-200 bg-white p-4 text-left transition hover:border-rose-200 hover:bg-rose-50">
+                <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-rose-600">{item.category}</span>
+                <p className="mt-2 text-sm leading-6 text-slate-700">{item.question}</p>
               </button>
             ))}
           </div>
-        </Card>
+        </div>
+      </aside>
 
-        <Card className="flex min-h-[640px] flex-col">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/10">
-                <Bot className="h-5 w-5 text-cyan-700" />
-              </div>
-              <div>
-                <p className="font-semibold text-slate-900">StaySense assistant</p>
-                <p className="text-sm text-slate-500">Project-only answers with {activeRole} role scope</p>
-              </div>
+      <main className="flex min-h-[740px] flex-col overflow-hidden rounded-[32px] border border-slate-200 bg-white/92 shadow-soft backdrop-blur-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ff385c]/18 text-[#ff8aa0]">
+              <Brain className="h-6 w-6" />
             </div>
-            <div className="flex flex-wrap items-end gap-2 md:max-w-[280px]">
-              <Select
-                label="Voice language"
-                value={voiceLang}
-                onChange={(e) => setVoiceLang(e.target.value)}
-                className="min-w-[140px]"
-              >
-                <option value="fr-FR">Français (FR)</option>
-                <option value="en-US">English (US)</option>
-                <option value="ar-TN">Arabic / Tunisian</option>
-                <option value="ar-SA">Arabic</option>
-              </Select>
+            <div>
+              <h1 className="text-xl font-bold text-slate-950">AI Investor Assistant</h1>
+              <p className="text-sm text-slate-500">Conversational Airbnb investment intelligence</p>
             </div>
           </div>
-
-          <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1">
-              <History className="h-3 w-3" />
-              {sttSupported ? 'Mic: supported' : 'Mic: not available'}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1">
-              <Volume2 className="h-3 w-3" />
-              {ttsSupported ? 'Read aloud: supported' : 'TTS: not available'}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">
+              <input type="checkbox" checked={autoRead} onChange={(event) => setAutoRead(event.target.checked)} className="accent-[#ff385c]" />
+              Auto-read
+            </label>
+            <select className="rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none" value={voiceLang} onChange={(event) => setVoiceLang(event.target.value)}>
+              <option value="en-US">English</option>
+              <option value="fr-FR">French</option>
+              <option value="ar-TN">Arabic TN</option>
+              <option value="ar-SA">Arabic</option>
+            </select>
+            <button onClick={clearConversation} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+              <Trash2 className="h-4 w-4" />
+              Clear
+            </button>
           </div>
+        </div>
 
-          <div className="mt-5 flex-1 space-y-4 overflow-y-auto pr-2">
-            {messages.map((item, index) => (
-              <div
-                key={`${item.role}-${index}-${item.welcome ? 'w' : ''}-${item.content?.slice(0, 12)}`}
-                className={`max-w-[90%] rounded-3xl p-4 ${item.role === 'user' ? 'ml-auto bg-slate-950 text-white' : 'bg-cyan-50 text-slate-900'}`}
-              >
-                {item.role === 'assistant' && (item.intent || item.generator) && !item.welcome ? (
-                  <div className="mb-2 flex flex-wrap items-center gap-2">
-                    {item.generator === 'llm' ? (
-                      <Badge tone="accent">
-                        <span className="text-[10px] uppercase tracking-wide">Claude</span>
-                      </Badge>
-                    ) : item.generator === 'policy' ? (
-                      <Badge tone="neutral">
-                        <span className="text-[10px] uppercase tracking-wide">Role scope</span>
-                      </Badge>
-                    ) : null}
-                    {item.intent && item.intent !== 'llm' && item.intent !== 'default' ? (
-                      <Badge tone="neutral">
-                        <span className="text-[10px] uppercase tracking-wide">{item.intent.replace(/_/g, ' ')}</span>
-                      </Badge>
-                    ) : item.generator === 'rules' ? (
-                      <Badge tone="neutral">
-                        <span className="text-[10px] uppercase tracking-wide">Rules engine</span>
-                      </Badge>
-                    ) : null}
-                    {item.sources?.length ? (
-                      <span className="flex flex-wrap items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-slate-500">
-                        <Sparkles className="h-3 w-3" />
-                        {item.sources.map((s) => (
-                          <span key={`${s.type}-${s.id ?? s.city}`} className="rounded-full bg-white/80 px-2 py-0.5">
-                            {s.type}
-                            {s.city ? ` · ${s.city}` : ''}
-                            {s.id != null ? ` #${s.id}` : ''}
-                          </span>
-                        ))}
-                      </span>
-                    ) : null}
+        <div className="premium-scroll flex-1 space-y-5 overflow-y-auto bg-slate-50/60 p-5">
+          {messages.map((msg, index) => (
+            <div key={`${msg.role}-${index}`} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              {msg.role === 'assistant' && <div className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ff385c]/18 text-[#ff8aa0]"><Bot className="h-4 w-4" /></div>}
+              <div className={`relative max-w-[78%] rounded-[24px] px-5 py-4 text-sm leading-7 ${msg.role === 'user' ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/20' : 'border border-slate-200 bg-white text-slate-700'}`}>
+                {msg.role === 'assistant' && (msg.intent || msg.generator) && !msg.welcome && (
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    {msg.generator && <span className="rounded-full bg-[#35d7c5]/12 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#35d7c5]">{msg.generator}</span>}
+                    {msg.intent && msg.intent !== 'default' && <span className="rounded-full bg-[#ff385c]/12 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8aa0]">{msg.intent.replace(/_/g, ' ')}</span>}
                   </div>
-                ) : null}
-                <div className={`flex gap-2 ${item.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-                  <div className="min-w-0 flex-1">
-                    <p className={`text-sm leading-6 ${item.role === 'assistant' ? 'whitespace-pre-wrap' : ''}`}>
-                      <RichAnswer text={item.content} />
-                    </p>
-                    {item.insights?.length ? (
-                      <div className="mt-4 space-y-2 border-t border-slate-200/70 pt-3">
-                        {item.insights.map((insight) => (
-                          <p key={insight} className="text-xs text-slate-600">{insight}</p>
-                        ))}
-                      </div>
-                    ) : null}
+                )}
+                <p className="whitespace-pre-wrap"><RichAnswer text={msg.content} /></p>
+                {msg.insights?.length > 0 && (
+                  <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                    {msg.insights.map((insight) => <p key={insight} className="text-xs text-white/55">{insight}</p>)}
                   </div>
-                  {ttsSupported ? (
-                    <button
-                      type="button"
-                      title={item.role === 'user' ? 'Read your message aloud' : 'Read reply aloud'}
-                      aria-label={item.role === 'user' ? 'Read your message aloud' : 'Read this reply aloud'}
-                      onClick={() => playMessageAloud(item.content, index)}
-                      className={`mt-0.5 shrink-0 self-start rounded-xl border p-2 transition ${ttsMessageIndex === index ? 'border-cyan-600 bg-cyan-100 text-cyan-900' : item.role === 'user' ? 'border-slate-600 bg-slate-800 text-slate-100 hover:border-slate-500' : 'border-slate-200 bg-white text-slate-600 hover:border-cyan-400'}`}
-                    >
-                      <Volume2 className="h-4 w-4" />
-                    </button>
-                  ) : null}
-                </div>
+                )}
+                {ttsOk && msg.role === 'assistant' && (
+                  <button className={`absolute right-3 top-3 rounded-full p-1.5 transition ${ttsIdx === index ? 'bg-[#ff385c] text-white' : 'bg-black/18 text-white/45 hover:text-white'}`} onClick={() => playAloud(msg.content, index)} title="Read aloud">
+                    <Volume2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
-            ))}
-            {loading ? (
-              <div className="max-w-[90%] rounded-3xl border border-dashed border-cyan-300 bg-cyan-50/50 p-4 text-sm text-slate-600">
-                Thinking with your workspace context…
-              </div>
-            ) : null}
-            <div ref={scrollAnchorRef} />
-          </div>
-
-          <form
-            className="mt-5 flex flex-col gap-3 border-t border-slate-200 pt-4 md:flex-row md:items-end"
-            onSubmit={(event) => {
-              event.preventDefault()
-              handleSend()
-            }}
-          >
-            <div className="flex flex-1 flex-col gap-2">
-              <Input
-                label="Message"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                placeholder={listening ? 'Listening… speak now' : 'Type or use the microphone…'}
-                className="flex-1"
-              />
-              {speechInterim ? (
-                <p className="text-xs italic text-slate-500">Live: {speechInterim}</p>
-              ) : null}
             </div>
-            <div className="flex items-end gap-2">
-              <button
-                type="button"
-                title={listening ? 'Stop recording' : 'Speak to type'}
-                aria-pressed={listening}
-                aria-label={listening ? 'Stop voice input' : 'Start voice input'}
-                onClick={toggleListening}
-                disabled={!sttSupported || loading}
-                className={`rounded-2xl border px-4 py-3 text-sm font-semibold transition ${listening ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300'} disabled:cursor-not-allowed disabled:opacity-40`}
-              >
-                {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          ))}
+          {loading && (
+            <div className="flex gap-3">
+              <div className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ff385c]/18 text-[#ff8aa0]"><Bot className="h-4 w-4" /></div>
+              <div className="flex items-center gap-2 rounded-[24px] border border-white/10 bg-white/9 px-5 py-4">
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#ff385c]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#ff385c] [animation-delay:120ms]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#ff385c] [animation-delay:240ms]" />
+              </div>
+            </div>
+          )}
+          <div ref={scrollRef} />
+        </div>
+
+        {error && <div className="mx-5 mb-3 rounded-2xl border border-[#ff385c]/30 bg-[#ff385c]/12 px-4 py-3 text-sm text-[#ffb3c1]">{error}</div>}
+
+        <div className="border-t border-slate-200 p-4">
+          {attachedImage && (
+            <div className="mb-3 flex items-center gap-3 rounded-[20px] border border-rose-200 bg-rose-50 p-3">
+              <img src={attachedImage.data} alt="Attached upload" className="h-16 w-20 rounded-2xl object-cover" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-slate-900">{attachedImage.name}</p>
+                <p className="text-xs text-slate-500">Will be analyzed with your next message.</p>
+              </div>
+              <button type="button" onClick={() => setAttachedImage(null)} className="rounded-full bg-white p-2 text-slate-500">
+                <X className="h-4 w-4" />
               </button>
-              <Button tone="accent" type="submit" disabled={loading}>{loading ? 'Thinking...' : 'Send'}</Button>
             </div>
-          </form>
-        </Card>
-      </div>
+          )}
+          {speechInterim && <p className="mb-2 text-xs text-emerald-700">Listening: {speechInterim}</p>}
+          <div className="flex gap-3">
+            <input
+              ref={inputRef}
+              className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white px-4 py-4 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-rose-600"
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); handleSend() } }}
+              placeholder={listening ? 'Listening...' : 'Ask about markets, ROI, risks, pricing, or investment strategy...'}
+            />
+            <label className="flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50">
+              <ImagePlus className="h-5 w-5" />
+              <input type="file" accept="image/*" className="hidden" onChange={handleImageAttach} />
+            </label>
+            <button onClick={toggleListening} disabled={!sttOk || loading} className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-slate-200 transition disabled:opacity-40 ${listening ? 'bg-rose-600 text-white animate-[pulse-glow_1.4s_infinite]' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
+              {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+            </button>
+            <button onClick={() => handleSend()} disabled={loading || (!message.trim() && !attachedImage)} className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-rose-600 text-white shadow-lg shadow-rose-600/25 transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-45">
+              <Send className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      </main>
+
+      <aside className="hidden rounded-[30px] border border-white/10 bg-[#061d21]/76 p-5 shadow-soft backdrop-blur-xl xl:block">
+        <div className="text-center">
+          <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#35d7c5]">Virtual consultant</p>
+          <h2 className="mt-2 text-2xl font-bold text-white">Ava Capital</h2>
+          <p className="mt-2 text-sm text-white/55">Multilingual Airbnb investment advisor</p>
+        </div>
+
+        <div className="relative mx-auto mt-8 h-[360px] w-full max-w-[260px]">
+          <div className="absolute inset-x-0 bottom-0 h-52 rounded-[42px] bg-[#35d7c5]/12 blur-2xl" />
+          <div className="relative mx-auto h-[340px] w-[220px] animate-[alive-float_5s_ease-in-out_infinite]">
+            <div className="absolute left-1/2 top-0 h-28 w-28 -translate-x-1/2 rounded-[42%] bg-gradient-to-b from-white to-[#d9fbff] shadow-[0_0_70px_rgba(53,215,197,0.32)]">
+              <span className="absolute left-8 top-12 h-2 w-3 rounded-full bg-[#061315] animate-[blink_4s_infinite]" />
+              <span className="absolute right-8 top-12 h-2 w-3 rounded-full bg-[#061315] animate-[blink_4s_infinite]" />
+              <span className={`absolute left-1/2 top-[76px] w-9 -translate-x-1/2 bg-[#ff385c] ${loading || ttsIdx != null ? 'animate-[talk_0.45s_infinite]' : 'h-1.5 rounded-full'}`} />
+            </div>
+            <div className="absolute left-1/2 top-[104px] h-56 w-40 -translate-x-1/2 rounded-t-[52px] rounded-b-[30px] bg-gradient-to-b from-white via-[#eff8f8] to-[#b8e8eb]">
+              <div className="mx-auto mt-7 h-[72px] w-10 rounded-full bg-[#061315]" />
+              <div className="absolute left-1/2 top-28 h-24 w-28 -translate-x-1/2 rounded-[28px] border border-[#ff385c]/25 bg-[#ff385c]/10" />
+            </div>
+            <div className="absolute left-0 top-36 h-32 w-10 rotate-12 rounded-full bg-[#eff8f8]" />
+            <div className="absolute right-0 top-36 h-32 w-10 -rotate-12 rounded-full bg-[#eff8f8]" />
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-[24px] border border-white/10 bg-black/18 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-white/45">Voice system</span>
+            <span className="h-2 w-2 rounded-full bg-[#35d7c5]" />
+          </div>
+          <div className="mt-4 space-y-2 text-sm text-white/62">
+            <p className="flex items-center gap-2"><Mic className="h-4 w-4 text-[#35d7c5]" /> {sttOk ? 'Voice input ready' : 'Voice input unavailable'}</p>
+            <p className="flex items-center gap-2"><Volume2 className="h-4 w-4 text-[#35d7c5]" /> {ttsOk ? 'Voice output ready' : 'Voice output unavailable'}</p>
+            <p className="flex items-center gap-2"><History className="h-4 w-4 text-[#35d7c5]" /> Session memory enabled</p>
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          {[
+            ['Confidence', '86%'],
+            ['Risk level', 'Medium'],
+            ['Data mode', 'Live'],
+            ['Signal', 'ROI'],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-[20px] border border-white/10 bg-white/7 p-4">
+              <p className="text-[11px] uppercase tracking-[0.18em] text-white/42">{label}</p>
+              <p className="mt-2 font-bold text-white">{value}</p>
+            </div>
+          ))}
+        </div>
+      </aside>
     </div>
   )
 }
