@@ -23,6 +23,7 @@ class UserLogin(BaseModel):
 class UserProfileUpdate(BaseModel):
     full_name: str | None = Field(default=None, max_length=100)
     company: str | None = Field(default=None, max_length=120)
+    avatar_url: str | None = None
 
 
 class UserOut(BaseModel):
@@ -33,6 +34,7 @@ class UserOut(BaseModel):
     username: str
     full_name: str
     company: str | None = None
+    avatar_url: str | None = None
     role: UserRole | str
     is_active: bool
     created_at: datetime

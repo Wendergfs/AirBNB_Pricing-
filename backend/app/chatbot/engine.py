@@ -4,14 +4,13 @@ RAG Chatbot — Retrieval-Augmented Generation for Airbnb pricing Q&A.
 Architecture:
   1. Knowledge base — built from Tunisia dataset (10k rows) + static docs
   2. TF-IDF retriever — lightweight, no external vector DB needed
-  3. Generator — Anthropic Claude API (graceful fallback to template answers)
+  3. Generator - free local Ollama text model (graceful fallback to template answers)
 
 Topics covered:
   - Tunisia pricing by city, season, property type, amenity
   - Global city comparisons (10 cities, USD)
   - Seasonality effects, revenue optimisation, platform usage
 """
-import os
 import re
 import math
 import logging
@@ -21,6 +20,9 @@ from datetime import datetime
 
 import pandas as pd
 import numpy as np
+import httpx
+
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -332,22 +334,27 @@ class RAGChatbot:
         retrieved = self.retriever.retrieve(message, top_k=3)
         history   = session.get_context(last_n=6)
 
-        # Try Anthropic API
+        # Try free local Ollama text model
         answer = None
-        api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-        if api_key and api_key.startswith("sk-ant-"):
+        model = (settings.OLLAMA_TEXT_MODEL or "").strip()
+        if model:
             try:
-                import anthropic
-                client   = anthropic.Anthropic(api_key=api_key)
-                prompt   = self._build_prompt(message, retrieved, history)
-                response = client.messages.create(
-                    model="claude-haiku-4-5-20251001",
-                    max_tokens=500,
-                    messages=[{"role": "user", "content": prompt}],
+                prompt = self._build_prompt(message, retrieved, history)
+                response = httpx.post(
+                    f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat",
+                    json={
+                        "model": model,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "stream": False,
+                        "options": {"temperature": 0.25, "top_p": 0.9, "num_predict": 700},
+                    },
+                    timeout=settings.OLLAMA_TEXT_TIMEOUT_SECONDS,
                 )
-                answer = response.content[0].text.strip()
+                response.raise_for_status()
+                data = response.json()
+                answer = ((data.get("message") or {}).get("content") or "").strip()
             except Exception as e:
-                logger.warning("Claude API call failed (%s) — using template", e)
+                logger.warning("Ollama text call failed (%s) - using template", e)
 
         if not answer:
             answer = self._template_answer(message, retrieved)

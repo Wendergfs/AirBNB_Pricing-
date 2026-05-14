@@ -33,6 +33,9 @@ def reply(
     property_id: int | None = None,
     prediction_id: int | None = None,
     language: str | None = None,
+    image_data: str | None = None,
+    image_mime: str | None = None,
+    image_name: str | None = None,
 ) -> dict:
     active_session = session_id or f"cb_{uuid.uuid4().hex[:12]}"
     chat_role = ctx.effective_chat_role(user)
@@ -44,45 +47,66 @@ def reply(
     history_before = list(CHAT_SESSIONS.get(active_session, []))
     markets_line = ctx.markets_summary()
     language = normalize_language(language, message)
-    violation = scope_violation(message, chat_role)
+    violation = None if image_data else scope_violation(message, chat_role)
 
+    # If policy detects a scope violation, still attempt an LLM reply first (prefer LLM).
+    llm_text = None
     if violation:
-        answer = refusal_message(violation, chat_role, language)
-        CHAT_SESSIONS[active_session].append({"role": "user", "content": message})
-        CHAT_SESSIONS[active_session].append({"role": "assistant", "content": answer})
-        if len(CHAT_SESSIONS[active_session]) > 40:
-            CHAT_SESSIONS[active_session] = CHAT_SESSIONS[active_session][-40:]
-        return {
-            "session_id": active_session,
-            "answer": answer,
-            "insights": [
-                f"Active role: {chat_role}.",
-                "Assistant scope: StaySense project data, markets, listings, pricing, neighborhoods, and role workflows.",
-            ],
-            "sources": sources,
-            "intent": violation,
-            "generator": "policy",
-            "role": chat_role,
-            "turn": len([item for item in CHAT_SESSIONS[active_session] if item["role"] == "user"]),
-        }
-
-    llm_text = generate_llm_reply(
-        chat_role=chat_role,
-        language=language,
-        history_before_turn=history_before,
-        user_message=message,
-        workspace=ws,
-        payload=payload,
-        sources=sources,
-        markets_line=markets_line,
-    )
+        llm_text = generate_llm_reply(
+            chat_role=chat_role,
+            language=language,
+            history_before_turn=history_before,
+            user_message=message,
+            workspace=ws,
+            payload=payload,
+            sources=sources,
+            markets_line=markets_line,
+            image_data=image_data,
+            image_mime=image_mime,
+            image_name=image_name,
+        )
+        if not llm_text:
+            # LLM did not produce a reply; enforce policy refusal.
+            answer = refusal_message(violation, chat_role, language)
+            CHAT_SESSIONS[active_session].append({"role": "user", "content": message})
+            CHAT_SESSIONS[active_session].append({"role": "assistant", "content": answer})
+            if len(CHAT_SESSIONS[active_session]) > 40:
+                CHAT_SESSIONS[active_session] = CHAT_SESSIONS[active_session][-40:]
+            return {
+                "session_id": active_session,
+                "answer": answer,
+                "insights": [
+                    f"Active role: {chat_role}.",
+                    "Assistant scope: StaySense project data, markets, listings, pricing, neighborhoods, and role workflows.",
+                ],
+                "sources": sources,
+                "intent": violation,
+                "generator": "policy",
+                "role": chat_role,
+                "turn": len([item for item in CHAT_SESSIONS[active_session] if item["role"] == "user"]),
+            }
+    else:
+        # No violation; call LLM normally.
+        llm_text = generate_llm_reply(
+            chat_role=chat_role,
+            language=language,
+            history_before_turn=history_before,
+            user_message=message,
+            workspace=ws,
+            payload=payload,
+            sources=sources,
+            markets_line=markets_line,
+            image_data=image_data,
+            image_mime=image_mime,
+            image_name=image_name,
+        )
     if llm_text:
         answer = llm_text
         intent = "llm"
         generator = "llm"
     else:
-        intent = rules.classify_intent(message, history_before)
-        answer = rules.compose_answer(intent, payload, ws, message, language=language)
+        intent = "image_analysis" if image_data else rules.classify_intent(message, history_before)
+        answer = rules.compose_image_answer(message, payload, ws, image_name=image_name, language=language) if image_data else rules.compose_answer(intent, payload, ws, message, language=language)
         generator = "rules"
 
     insights = rules.contextual_insights(message, payload, ws, limit=2) if generator == "llm" else []

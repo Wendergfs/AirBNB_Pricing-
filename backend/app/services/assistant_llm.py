@@ -4,12 +4,15 @@ import json
 import logging
 from typing import Any
 
+import httpx
+import time
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 _MAX_HISTORY_MESSAGES = 24
-_MAX_MESSAGE_CHARS = 6000
+_MAX_MESSAGE_CHARS = 3000
 
 
 def compact_pricing_snapshot(payload: dict) -> dict[str, Any]:
@@ -66,7 +69,7 @@ def build_system_prompt(
     blob = json.dumps(ctx, ensure_ascii=False, indent=2)[:28000]
     return (
         f"You are the in-app copilot for **{settings.APP_NAME}** (short-term rental pricing & analytics). "
-        "You behave like ChatGPT/Claude: autoregressive, conversational, and strictly anchored to the project data below.\n\n"
+        "You are conversational and strictly anchored to the project data below.\n\n"
         "CRITICAL behaviour:\n"
         "- Answer **only** the user's actual last message. Do not answer a different question, do not recycle canned FAQ text, "
         "and do not pretend they asked one of the UI suggested prompts.\n"
@@ -78,12 +81,13 @@ def build_system_prompt(
         "If something is not in the JSON, say you do not have it and say what to run (e.g. Predict in Host studio).\n"
         "- Match the user's language when possible (French, English, etc.).\n"
         "- No marketing fluff about the product unless they explicitly ask what StaySense is.\n\n"
-        f"CONTEXT_JSON:\n```json\n{blob}\n```"
+
+        - Investor responses: when investor role is active, return a concise structured answer: (1) one-line thesis with a confidence label (low/medium/high), (2) top 3 drivers, (3) three data checks to validate, (4) one recommended next action (e.g., run Predict or request comps). Keep legal/financial disclaimers short and non-technical.\n\n"        f"CONTEXT_JSON:\n```json\n{blob}\n```"
     )
 
 
-def _session_to_anthropic_messages(history: list[dict[str, Any]], current_user_message: str) -> list[dict[str, str]]:
-    """Anthropic expects alternating user/assistant; trim length."""
+def _session_to_ollama_messages(history: list[dict[str, Any]], current_user_message: str) -> list[dict[str, str]]:
+    """Trim local chat history for the Ollama text model."""
     trimmed = history[-_MAX_HISTORY_MESSAGES:]
     out: list[dict[str, str]] = []
     for item in trimmed:
@@ -93,7 +97,6 @@ def _session_to_anthropic_messages(history: list[dict[str, Any]], current_user_m
             continue
         out.append({"role": role, "content": content[:_MAX_MESSAGE_CHARS]})
     out.append({"role": "user", "content": current_user_message.strip()[:_MAX_MESSAGE_CHARS]})
-    # Fix strict alternation: merge consecutive same roles
     fixed: list[dict[str, str]] = []
     for msg in out:
         if fixed and fixed[-1]["role"] == msg["role"]:
@@ -107,6 +110,61 @@ def _session_to_anthropic_messages(history: list[dict[str, Any]], current_user_m
     return fixed
 
 
+def _ollama_text_reply(system: str, messages: list[dict[str, str]]) -> str | None:
+    model = (settings.OLLAMA_TEXT_MODEL or "").strip()
+    if not model:
+        return None
+
+    max_attempts = 3
+    backoffs = [1, 2, 4]
+    last_exc = None
+    payload = {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, *messages],
+        "stream": False,
+        "options": {
+            "temperature": 0.12,
+            "top_p": 0.9,
+            "num_predict": 256,
+        },
+    }
+    logger.debug("Ollama assistant payload size: %d bytes, messages=%d", len(json.dumps(payload, ensure_ascii=False)), len(payload["messages"]))
+
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = httpx.post(
+                f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat",
+                json=payload,
+                timeout=settings.OLLAMA_TEXT_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            data = response.json()
+            content = ((data.get("message") or {}).get("content") or "").strip()
+            return content or None
+        except Exception as exc:
+            last_exc = exc
+            resp = getattr(exc, "response", None)
+            if resp is not None:
+                try:
+                    body = resp.text
+                except Exception:
+                    body = "<unreadable response body>"
+                logger.warning(
+                    "Ollama assistant attempt %d/%d failed: %s (status=%s, body=%s)",
+                    attempt,
+                    max_attempts,
+                    exc,
+                    getattr(resp, "status_code", None),
+                    body[:2000],
+                )
+            else:
+                logger.warning("Ollama assistant attempt %d/%d failed: %s", attempt, max_attempts, exc)
+            if attempt < max_attempts:
+                time.sleep(backoffs[attempt - 1])
+    logger.warning("Ollama assistant call failed after %d attempts: %s", max_attempts, last_exc)
+    return None
+
+
 def generate_llm_reply(
     *,
     history_before_turn: list[dict[str, Any]],
@@ -117,39 +175,11 @@ def generate_llm_reply(
     markets_line: str,
 ) -> str | None:
     """Returns assistant text, or None to fall back to rule-based engine."""
-    key = (settings.ANTHROPIC_API_KEY or "").strip()
-    if not key:
-        return None
-
-    try:
-        import anthropic
-    except ImportError:
-        logger.warning("anthropic package not installed; LLM assistant disabled")
-        return None
-
     system = build_system_prompt(
         workspace=workspace,
         snapshot=compact_pricing_snapshot(payload),
         sources=sources,
         markets_line=markets_line,
     )
-    messages = _session_to_anthropic_messages(history_before_turn, user_message)
-
-    try:
-        client = anthropic.Anthropic(api_key=key)
-        response = client.messages.create(
-            model=settings.ANTHROPIC_MODEL,
-            max_tokens=2600,
-            system=system,
-            messages=messages,
-        )
-    except Exception as exc:
-        logger.warning("Anthropic assistant call failed: %s", exc)
-        return None
-
-    parts: list[str] = []
-    for block in response.content:
-        if getattr(block, "type", None) == "text":
-            parts.append(getattr(block, "text", "") or "")
-    text = "\n".join(p for p in parts if p).strip()
-    return text or None
+    messages = _session_to_ollama_messages(history_before_turn, user_message)
+    return _ollama_text_reply(system, messages)

@@ -368,6 +368,45 @@ def contextual_insights(message: str, payload: dict, ws: dict, limit: int) -> li
     return out
 
 
+def compose_image_answer(message: str, payload: dict, ws: dict, image_name: str | None = None, language: str = "en") -> str:
+    city = payload.get("city") or "the active market"
+    price = _money(payload)
+    score = payload.get("competitiveness_score")
+    score_part = f", competitiveness **{score}**" if score is not None else ""
+    name = image_name or "your image"
+
+    if language == "fr":
+        return (
+            f"J'ai bien recu **{name}**. Sans moteur vision configure cote serveur, je ne vais pas inventer ce que l'image contient. "
+            "Je peux quand meme te donner une grille d'analyse investissement a appliquer a cette photo.\n\n"
+            f"Contexte actif: **{city}**, prix moteur **{price}**{score_part}.\n\n"
+            "- Qualite photo: verifie lumiere naturelle, cadrage large, propreté visuelle, absence de désordre et impression premium.\n"
+            "- Potentiel investissement: une image qui montre espace, luminosite, cuisine/salle de bain et couchages augmente la conversion plus qu'une photo decorative.\n"
+            "- Risques: pieces sombres, angles trop serres, mobilier fatigue, manque de fenetres visibles, ou absence d'equipements cles reduisent ADR et occupation.\n"
+            "- Action: ajoute cette image au logement, puis compare le prix recommande avec/sans equipements dans Host Studio.\n\n"
+            "Pour une vraie lecture visuelle automatique, lance Ollama et configure OLLAMA_VISION_MODEL; l'endpoint accepte deja l'image."
+        )
+    if language == "ar":
+        return (
+            f"Ø§Ø³ØªÙ„Ù…Øª **{name}**. Ø¨Ø¯ÙˆÙ† vision model Ù…ØªÙƒÙˆÙ†ÙÙŠØºÙŠ Ø¹Ù„Ù‰ Ø§Ù„Ø³ÙŠØ±ÙØ±ØŒ Ù…Ø§ Ù†Ø­Ø¨Ø´ Ù†Ø®ØªØ±Ø¹ Ø´Ù†ÙˆØ© ÙÙŠ Ø§Ù„ØªØµÙˆÙŠØ±Ø©.\n\n"
+            f"Ø§Ù„ÙƒÙˆÙ†ØªÙƒØ³Øª Ø§Ù„Ø­Ø§Ù„ÙŠ: **{city}**ØŒ Ø§Ù„Ø³Ø¹Ø± Ø§Ù„Ù…Ù‚ØªØ±Ø­ **{price}**{score_part}.\n\n"
+            "- Ø´ÙˆÙ Ø§Ù„Ø¶ÙˆØ¡ØŒ Ø§Ù„Ù†Ø¸Ø§ÙØ©ØŒ Ø§Ù„ÙˆØ³Ø¹ØŒ ÙˆÙ‡Ù„ Ø§Ù„Ù…ÙƒØ§Ù† ÙŠØ¨Ø§Ù† premium.\n"
+            "- ØµÙˆØ± Ø§Ù„ÙƒÙˆØ¬ÙŠÙ†Ø©ØŒ Ø§Ù„Ø¯ÙˆØ´ØŒ Ø§Ù„Ø¶ÙˆØŒ ÙˆØ§Ù„Ø³Ø±ÙŠØ± ÙŠØ£Ø«Ø±ÙˆØ§ Ø¹Ù„Ù‰ conversion.\n"
+            "- Ø§Ù„Ù…Ø®Ø§Ø·Ø±: Ø¸Ù„Ø§Ù…ØŒ Ø²Ø­Ù…Ø©ØŒ Ù…ÙˆØ¨ÙŠÙ„ÙŠØ§ Ù‚Ø¯ÙŠÙ…Ø©ØŒ ÙˆÙ„Ø§ ØªØ¬Ù‡ÙŠØ²Ø§Øª Ù…Ù‡Ù…Ø© Ù…ÙˆØ´ Ø¨Ø§ÙŠÙ†Ø©.\n\n"
+            "For real visual analysis, run Ollama and configure OLLAMA_VISION_MODEL; the backend already accepts the image."
+        )
+    return (
+        f"I received **{name}**. Because no server-side vision model is configured, I will not pretend I can see exact visual details. "
+        "The image pipeline is ready, and with Ollama vision enabled this same upload can be analyzed visually.\n\n"
+        f"Active context: **{city}**, engine price **{price}**{score_part}.\n\n"
+        "- Photo quality: check natural light, wide framing, cleanliness, premium feel, and whether the room looks bookable at first glance.\n"
+        "- Investment signal: images that clearly show space, sleeping capacity, kitchen/bathroom quality, view, workspace, and amenities usually help conversion.\n"
+        "- Risk signals: dark rooms, tight angles, worn furniture, clutter, missing windows, or hidden bathrooms can reduce ADR and occupancy confidence.\n"
+        "- Next action: attach the image to the listing, then run Host Studio scenarios for amenities and positioning.\n\n"
+        "For real visual reading, run Ollama and configure OLLAMA_VISION_MODEL; the endpoint already accepts the uploaded image."
+    )
+
+
 def _money(payload: dict) -> str:
     price = payload.get("predicted_price_local")
     cur = payload.get("currency") or ""

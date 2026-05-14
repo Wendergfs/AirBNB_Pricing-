@@ -153,6 +153,7 @@ class SimulationRequest(BaseModel):
 class PropertyBase(BaseModel):
     title: str
     description: str | None = None
+    image_url: str | None = None
     city: str
     country: str = "United States"
     zone: str | None = None
@@ -187,6 +188,7 @@ class PropertyCreate(PropertyBase):
 class PropertyUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
+    image_url: str | None = None
     city: str | None = None
     country: str | None = None
     zone: str | None = None
@@ -344,6 +346,9 @@ class ChatRequest(BaseModel):
     property_id: int | None = None
     prediction_id: int | None = None
     language: str | None = None
+    image_data: str | None = None
+    image_mime: str | None = None
+    image_name: str | None = None
 
 
 class ChatResponse(BaseModel):

@@ -4,12 +4,15 @@ import json
 import logging
 from typing import Any
 
+import httpx
+import time
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 _MAX_HISTORY_MESSAGES = 24
-_MAX_MESSAGE_CHARS = 6000
+_MAX_MESSAGE_CHARS = 3000
 
 
 def compact_pricing_snapshot(payload: dict) -> dict[str, Any]:
@@ -87,7 +90,7 @@ def build_system_prompt(
             "admin": "/admin",
         },
     }
-    blob = json.dumps(ctx, ensure_ascii=False, indent=2)[:28000]
+    blob = json.dumps(ctx, ensure_ascii=False, indent=2)[:8000]
     playbook = _role_playbook(chat_role)
     return (
         f"You are the embedded copilot for **{settings.APP_NAME}** (short-term rental pricing intelligence).\n"
@@ -101,11 +104,90 @@ def build_system_prompt(
         "- Every numeric claim must trace to CONTEXT_JSON; if missing, say so and name the next action (e.g. run Predict).\n"
         "- Match user language when clear: English, French, Arabic, or Tunisian dialect. For Tunisian dialect, answer simply in Tunisian Arabic if the user used it.\n"
         "- Sound like a senior consultant: crisp, confident, no filler marketing.\n\n"
+        "- Investor responses: when chat_role is investor, always return a short structured reply: (A) one-line thesis with a simple confidence label (low/medium/high), (B) top 3 drivers affecting returns, (C) three immediate data checks or assumptions to validate, and (D) a single concrete next step (e.g., run Predict or request comps).\n\n"
         f"CONTEXT_JSON:\n```json\n{blob}\n```"
     )
 
 
-def _session_to_anthropic_messages(history: list[dict[str, Any]], current_user_message: str) -> list[dict[str, str]]:
+def _normalize_image_data(image_data: str | None) -> str | None:
+    if not image_data:
+        return None
+    value = image_data.strip()
+    if "," in value and value.lower().startswith("data:"):
+        return value.split(",", 1)[1].strip()
+    return value
+
+
+def _ollama_vision_reply(
+    *,
+    user_message: str,
+    workspace: dict[str, Any],
+    payload: dict[str, Any],
+    image_data: str | None,
+    image_name: str | None,
+) -> str | None:
+    model = (settings.OLLAMA_VISION_MODEL or "").strip()
+    if not model:
+        return None
+
+    clean_image = _normalize_image_data(image_data)
+    if not clean_image:
+        return None
+
+    snapshot = compact_pricing_snapshot(payload)
+    prompt = (
+        "You are analyzing a user-uploaded image for Staylytics AI, an Airbnb / short-term-rental market intelligence platform.\n"
+        "Analyze only what is visually supported. Do not invent exact location, price, size, or hidden amenities.\n\n"
+        f"Image file: {image_name or 'uploaded image'}\n"
+        f"User question: {user_message}\n"
+        f"Workspace context: {json.dumps(workspace, ensure_ascii=False)[:4000]}\n"
+        f"Pricing context: {json.dumps(snapshot, ensure_ascii=False)[:4000]}\n\n"
+        "Return a concise investment/listing analysis with:\n"
+        "1. Visual quality and guest appeal\n"
+        "2. Visible strengths\n"
+        "3. Visible risks or missing proof\n"
+        "4. Pricing / occupancy implications\n"
+        "5. Concrete improvements before publishing the listing\n"
+    )
+
+    max_attempts = 3
+    backoffs = [1, 2, 4]
+    last_exc = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = httpx.post(
+                f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat",
+                json={
+                    "model": model,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": prompt,
+                            "images": [clean_image],
+                        }
+                    ],
+                    "stream": False,
+                    "options": {"num_predict": 128},
+                },
+                timeout=settings.OLLAMA_TEXT_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            data = response.json()
+            content = ((data.get("message") or {}).get("content") or "").strip()
+            return content or None
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("Ollama vision attempt %d/%d failed: %s", attempt, max_attempts, exc)
+            if attempt < max_attempts:
+                time.sleep(backoffs[attempt - 1])
+    logger.warning("Ollama vision call failed after %d attempts: %s", max_attempts, last_exc)
+    return None
+
+
+def _session_to_ollama_messages(
+    history: list[dict[str, Any]],
+    current_user_message: str,
+) -> list[dict[str, Any]]:
     trimmed = history[-_MAX_HISTORY_MESSAGES:]
     out: list[dict[str, str]] = []
     for item in trimmed:
@@ -115,17 +197,72 @@ def _session_to_anthropic_messages(history: list[dict[str, Any]], current_user_m
             continue
         out.append({"role": role, "content": content[:_MAX_MESSAGE_CHARS]})
     out.append({"role": "user", "content": current_user_message.strip()[:_MAX_MESSAGE_CHARS]})
-    fixed: list[dict[str, str]] = []
+    fixed: list[dict[str, Any]] = []
     for msg in out:
         if fixed and fixed[-1]["role"] == msg["role"]:
-            fixed[-1]["content"] = (fixed[-1]["content"] + "\n\n" + msg["content"]).strip()[:_MAX_MESSAGE_CHARS]
+            prev = fixed[-1]["content"]
+            cur = msg["content"]
+            fixed[-1]["content"] = (str(prev) + "\n\n" + str(cur)).strip()[:_MAX_MESSAGE_CHARS]
         else:
             fixed.append(dict(msg))
     if not fixed:
         fixed = [{"role": "user", "content": current_user_message.strip()[:_MAX_MESSAGE_CHARS]}]
-    if fixed[0]["role"] != "user":
-        fixed.insert(0, {"role": "user", "content": "(context) Continue."})
     return fixed
+
+
+def _ollama_text_reply(system: str, messages: list[dict[str, Any]]) -> str | None:
+    model = (settings.OLLAMA_TEXT_MODEL or "").strip()
+    if not model:
+        return None
+
+    max_attempts = 3
+    backoffs = [1, 2, 4]
+    last_exc = None
+    payload = {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, *messages],
+        "stream": False,
+        "options": {
+            "temperature": 0.12,
+            "top_p": 0.9,
+            "num_predict": 256,
+        },
+    }
+    logger.debug("Ollama payload size: %d bytes, messages=%d", len(json.dumps(payload, ensure_ascii=False)), len(payload["messages"]))
+
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = httpx.post(
+                f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat",
+                json=payload,
+                timeout=settings.OLLAMA_TEXT_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            data = response.json()
+            content = ((data.get("message") or {}).get("content") or "").strip()
+            return content or None
+        except Exception as exc:
+            last_exc = exc
+            resp = getattr(exc, "response", None)
+            if resp is not None:
+                try:
+                    body = resp.text
+                except Exception:
+                    body = "<unreadable response body>"
+                logger.warning(
+                    "Ollama text attempt %d/%d failed: %s (status=%s, body=%s)",
+                    attempt,
+                    max_attempts,
+                    exc,
+                    getattr(resp, "status_code", None),
+                    body[:2000],
+                )
+            else:
+                logger.warning("Ollama text attempt %d/%d failed: %s", attempt, max_attempts, exc)
+            if attempt < max_attempts:
+                time.sleep(backoffs[attempt - 1])
+    logger.warning("Ollama text chatbot call failed after %d attempts: %s", max_attempts, last_exc)
+    return None
 
 
 def generate_llm_reply(
@@ -138,15 +275,20 @@ def generate_llm_reply(
     payload: dict[str, Any],
     sources: list[dict[str, Any]],
     markets_line: str,
+    image_data: str | None = None,
+    image_mime: str | None = None,
+    image_name: str | None = None,
 ) -> str | None:
-    key = (settings.ANTHROPIC_API_KEY or "").strip()
-    if not key:
-        return None
-    try:
-        import anthropic
-    except ImportError:
-        logger.warning("anthropic not installed")
-        return None
+    if image_data:
+        vision_text = _ollama_vision_reply(
+            user_message=user_message,
+            workspace=workspace,
+            payload=payload,
+            image_data=image_data,
+            image_name=image_name,
+        )
+        if vision_text:
+            return vision_text
 
     system = build_system_prompt(
         chat_role=chat_role,
@@ -156,22 +298,5 @@ def generate_llm_reply(
         sources=sources,
         markets_line=markets_line,
     )
-    messages = _session_to_anthropic_messages(history_before_turn, user_message)
-    try:
-        client = anthropic.Anthropic(api_key=key)
-        response = client.messages.create(
-            model=settings.ANTHROPIC_MODEL,
-            max_tokens=2800,
-            system=system,
-            messages=messages,
-        )
-    except Exception as exc:
-        logger.warning("Anthropic chatbot call failed: %s", exc)
-        return None
-
-    parts: list[str] = []
-    for block in response.content:
-        if getattr(block, "type", None) == "text":
-            parts.append(getattr(block, "text", "") or "")
-    text = "\n".join(p for p in parts if p).strip()
-    return text or None
+    messages = _session_to_ollama_messages(history_before_turn, user_message)
+    return _ollama_text_reply(system, messages)

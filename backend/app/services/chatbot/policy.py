@@ -7,6 +7,7 @@ PROJECT_TERMS = frozenset(
     staysense airbnb short rental nightly price pricing adr occupancy revenue revpar forecast prediction model engine
     listing property properties house houses home apartment villa room rooms guest guests host investor admin dashboard
     market markets city cities country countries zone zones neighborhood neighbourhood quartier pays ville maison logement
+    image photo picture analyse analyze investment invest roi
     hote investisseur administrateur prix revenu occupation saison equipement amenity amenities wifi pool parking review
     tunis tunisia tunisie tnd marsa carthage sousse hammamet lac menzah
     دار كراء سعر اسعار بيت شقة فيلا تونس حي احياء منطقة مناطق مدينة مدن بلاد مضيف مستثمر مدير
@@ -88,6 +89,9 @@ def scope_violation(message: str, chat_role: str) -> str | None:
 
     if chat_role == "admin":
         return None
+    # Keep tested role boundaries: cross-role investor/host questions require the
+    # matching workspace role, while image uploads can still be analyzed when the
+    # route passes image_data and bypasses this policy check.
     if chat_role == "host" and _contains_any(t, INVESTOR_ONLY_TERMS):
         return "host_investor_boundary"
     if chat_role == "investor" and _contains_any(t, HOST_ONLY_TERMS):
