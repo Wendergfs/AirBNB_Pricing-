@@ -34,6 +34,10 @@ def _sync_legacy_sqlite_schema() -> None:
     migrations = {
         "users": {
             "company": "ALTER TABLE users ADD COLUMN company VARCHAR(120)",
+            "avatar_url": "ALTER TABLE users ADD COLUMN avatar_url TEXT",
+        },
+        "properties": {
+            "image_url": "ALTER TABLE properties ADD COLUMN image_url TEXT",
         },
         "prediction_logs": {
             "user_id": "ALTER TABLE prediction_logs ADD COLUMN user_id INTEGER",

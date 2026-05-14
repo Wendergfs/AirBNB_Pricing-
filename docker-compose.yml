@@ -11,8 +11,10 @@ services:
     environment:
       - DATABASE_URL=sqlite:///./data/airbnb_pricing.db
       - DEBUG=false
-      # Uncomment to enable Claude-powered chatbot answers:
-      # - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      # Free local LLM via Ollama. On Windows/macOS Docker Desktop, host.docker.internal reaches the host Ollama service.
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - OLLAMA_TEXT_MODEL=${OLLAMA_TEXT_MODEL:-llama3:latest}
+      - OLLAMA_VISION_MODEL=${OLLAMA_VISION_MODEL:-}
     volumes:
       - ./backend/app/ml/artifacts:/app/app/ml/artifacts
       - ./backend/app/ml/tunisia:/app/app/ml/tunisia

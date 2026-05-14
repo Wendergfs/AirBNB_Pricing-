@@ -12,6 +12,13 @@ engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": Fal
 TestingSessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
+@pytest.fixture(autouse=True)
+def disable_external_text_llm(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "OLLAMA_TEXT_MODEL", "")
+
+
 @pytest.fixture()
 def db():
     from app.auth.models import UserDB  # noqa: F401

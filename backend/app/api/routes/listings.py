@@ -7,7 +7,7 @@ from app.core.database import get_db
 from app.models.domain import NotificationSeverity, UserRole
 from app.models.schemas import PropertyCreate, PropertyOut, PropertyUpdate
 from app.services.notifications import create_notification
-from app.services.properties import create_property, delete_property, get_property, list_properties, update_property
+from app.services.properties import create_demo_properties, create_property, delete_property, get_property, list_properties, update_property
 
 router = APIRouter(prefix="/properties", tags=["Properties"])
 
@@ -30,6 +30,25 @@ def create_property_route(
         payload={"property_id": property_record.id},
     )
     return property_record
+
+
+@router.post("/demo", response_model=list[PropertyOut])
+def create_demo_properties_route(
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(require_roles(UserRole.user, UserRole.host, UserRole.admin)),
+):
+    property_records = create_demo_properties(db, current_user)
+    if property_records:
+        create_notification(
+            db,
+            user_id=current_user.id,
+            title="Demo listings added",
+            message=f"{len(property_records)} realistic listings were added to your host workspace.",
+            severity=NotificationSeverity.info,
+            category="property",
+            payload={"count": len(property_records)},
+        )
+    return property_records
 
 
 @router.get("", response_model=list[PropertyOut])
