@@ -39,7 +39,7 @@
 ```
 🌍 Global predictor    — XGBoost for 10 cities (New York, London, Paris…)
 🇹🇳 Tunisia analytics  — 10,000 real listings · 13 cities · 3 seasons
-🤖 RAG chatbot         — TF-IDF retrieval + optional Claude AI
+🤖 RAG chatbot         — grounded retrieval + free local Ollama LLM
 🔐 Auth system         — Register · Login · Logout · Admin roles
 📊 BI dashboard        — 12 pages of charts, maps, and revenue tools
 🛡️  Admin panel         — User management · Stats · Prediction logs
@@ -60,7 +60,7 @@ XGBoost model predicts nightly price (USD) based on city, room type, bedrooms, r
 Full analytics page for 13 Tunisian cities from 10,000 real listings — city stats, seasonal pricing (High / Medium / Low), amenity impact (Pool +12%, Sea View +10%), and a Tunisia-specific predictor in TND.
 
 ### 🤖 RAG Chatbot Assistant
-TF-IDF retrieval over a 24-document knowledge base built from the Tunisia dataset. Answers pricing questions in plain language. Upgrades to Claude AI when an API key is provided.
+Grounded assistant over project pricing context and workspace data. Uses a free local Ollama text model (`llama3:latest` by default) with deterministic rule fallback when Ollama is not running.
 
 </td>
 <td width="50%">
@@ -143,6 +143,10 @@ pip install -r requirements.txt
 # Setup environment
 copy .env.example .env      # Windows
 cp .env.example .env        # macOS/Linux
+
+# Optional free LLM chatbot
+ollama list
+# Set OLLAMA_TEXT_MODEL in backend/.env to an installed model, e.g. llama3:latest
 
 # Start the API
 python -m uvicorn app.main:app --reload --port 8000
@@ -315,7 +319,7 @@ airbnb-final/
 │   │   ├── ml/
 │   │   │   ├── predictor.py   Global XGBoost → rule-based fallback
 │   │   │   └── tunisia/       Tunisia model + 10k dataset (bundled)
-│   │   ├── chatbot/engine.py  TF-IDF RAG + Claude API
+│   │   ├── chatbot/engine.py  Grounded RAG + Ollama LLM
 │   │   └── services/          BI data engine
 │   └── tests/                 95 tests across 8 files
 │
@@ -349,7 +353,7 @@ airbnb-final/
 | `uvicorn not recognized` | Use `python -m uvicorn app.main:app --reload --port 8000` |
 | `Activate.ps1 cannot be loaded` | Run `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` |
 | `greenlet build failed` | `pip install greenlet==3.0.3` then retry |
-| `ANTHROPIC_API_KEY` validation error | Make sure `.env` has `ANTHROPIC_API_KEY=` (empty value) |
+| Ollama chatbot falls back to rules | Start Ollama on `http://localhost:11434` and set `OLLAMA_TEXT_MODEL` to an installed model such as `llama3:latest` |
 | Login button spins forever | Run `python seed_db.py` — database is empty |
 | White screen / React error | Press F12 → Console → share the red error message |
 | Port already in use | Use `--port 8001` and update `vite.config.js` proxy |
