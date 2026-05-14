@@ -25,6 +25,9 @@ def chat(
         property_id=payload.property_id,
         prediction_id=payload.prediction_id,
         language=payload.language,
+        image_data=payload.image_data,
+        image_mime=payload.image_mime,
+        image_name=payload.image_name,
     )
 
 
